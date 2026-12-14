@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Models;
+
+use App\Models\Concerns\BelongsToTenant;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class SaleReturn extends Model
+{
+    use BelongsToTenant, HasFactory;
+
+    protected $fillable = [
+        'tenant_id', 'reference_no', 'sale_id', 'customer_id', 'warehouse_id',
+        'product_id', 'quantity', 'unit_price', 'total_amount', 'return_date', 'reason',
+    ];
+
+    protected function casts(): array
+    {
+        return ['return_date' => 'date', 'quantity' => 'decimal:3', 'unit_price' => 'decimal:2', 'total_amount' => 'decimal:2'];
+    }
+
+    public function customer(): BelongsTo { return $this->belongsTo(Customer::class); }
+    public function warehouse(): BelongsTo { return $this->belongsTo(Warehouse::class); }
+    public function product(): BelongsTo { return $this->belongsTo(Product::class); }
+}

@@ -2,6 +2,14 @@
 
 namespace App\Providers;
 
+use App\Models\Company;
+use App\Models\User;
+use App\Policies\CompanyPolicy;
+use App\Policies\TenantUserPolicy;
+use App\Services\CompanyContext;
+use App\Services\DomainContext;
+use App\Services\TenantContext;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -11,7 +19,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->scoped(TenantContext::class, fn () => new TenantContext());
+        $this->app->scoped(CompanyContext::class, fn () => new CompanyContext());
+        $this->app->scoped(DomainContext::class, fn () => new DomainContext());
     }
 
     /**
@@ -19,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        Gate::policy(User::class, TenantUserPolicy::class);
+        Gate::policy(Company::class, CompanyPolicy::class);
     }
 }
