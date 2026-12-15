@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
 use App\Models\SupportTicket;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,6 +56,16 @@ class SupportController extends Controller
             'replied_by' => ! empty($validated['admin_reply']) ? $request->user()->id : $ticket->replied_by,
             'replied_at' => ! empty($validated['admin_reply']) ? now() : $ticket->replied_at,
             'resolved_at' => in_array($validated['status'], ['resolved', 'closed'], true) ? ($ticket->resolved_at ?? now()) : null,
+        ]);
+
+        AuditLog::create([
+            'tenant_id' => $ticket->tenant_id,
+            'user_id' => $request->user()?->id,
+            'event' => 'support_ticket.updated',
+            'auditable_type' => SupportTicket::class,
+            'auditable_id' => $ticket->id,
+            'new_values' => ['status' => $validated['status']],
+            'ip_address' => $request->ip(),
         ]);
 
         return back()->with('status', 'Support ticket updated successfully.');

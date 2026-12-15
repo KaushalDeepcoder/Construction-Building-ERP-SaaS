@@ -7,8 +7,20 @@
         <a href="{{ route('admin.tenants.index') }}" class="text-sm text-gray-500 hover:underline">&larr; Back</a>
     </div>
 
-    <form method="POST" action="{{ route('admin.tenants.store') }}" class="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+    <form method="POST" action="{{ route('admin.tenants.store') }}" enctype="multipart/form-data" class="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         @csrf
+        <div class="flex items-center gap-4">
+            <div class="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 dark:border-gray-700 dark:bg-gray-900">
+                <img id="tenant-logo-preview" src="" alt="" class="hidden h-full w-full object-cover" />
+                <span id="tenant-logo-placeholder" class="text-xs font-medium text-gray-400">Logo</span>
+            </div>
+            <div class="flex-1">
+                <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Company Logo (JPG, PNG, WEBP, max 2MB)</label>
+                <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" onchange="previewTenantLogo(this)" class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand-600" />
+                @error('logo')<p class="mt-1 text-xs text-error-500">{{ $message }}</p>@enderror
+            </div>
+        </div>
+
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
                 <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Company Name *</label>
@@ -66,4 +78,19 @@
         </div>
     </form>
 </div>
+<script>
+function previewTenantLogo(input) {
+    const img = document.getElementById('tenant-logo-preview');
+    const ph = document.getElementById('tenant-logo-placeholder');
+    if (input.files && input.files[0]) {
+        const reader = new FileReader();
+        reader.onload = e => {
+            img.src = e.target.result;
+            img.classList.remove('hidden');
+            ph.classList.add('hidden');
+        };
+        reader.readAsDataURL(input.files[0]);
+    }
+}
+</script>
 @endsection

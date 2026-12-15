@@ -121,7 +121,17 @@ class PhaseFSaasIntegrationTest extends TestCase
         $user->roles()->attach($role->id, ['tenant_id' => $tenant->id, 'created_at' => now()]);
         $user->tenants()->attach($tenant->id, ['role_id' => $role->id, 'status' => 'active', 'is_default' => true]);
 
-        $this->actingAs($user)->get(route('company.sites.index'))->assertRedirect(route('company.billing.index'));
-        $this->actingAs($user)->get(route('company.billing.index'))->assertOk();
+        $this->actingAs($user)
+            ->get(route('company.sites.index'))
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('subscription');
+        $this->assertGuest();
+
+        // Login must also be blocked while subscription is expired
+        $this->post(route('login'), [
+            'email' => 'exp@test.com',
+            'password' => 'Secret@123',
+        ])->assertRedirect(route('login'))->assertSessionHasErrors('subscription');
+        $this->assertGuest();
     }
 }

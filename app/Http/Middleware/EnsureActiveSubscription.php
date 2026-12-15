@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Services\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnsureActiveSubscription
@@ -36,6 +37,13 @@ class EnsureActiveSubscription
             return response()->json(['message' => $message], 402);
         }
 
-        return redirect()->route('company.billing.index')->withErrors(['subscription' => $message]);
+        Auth::guard('web')->logout();
+
+        if ($request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
+
+        return redirect()->route('login')->withErrors(['subscription' => $message]);
     }
 }

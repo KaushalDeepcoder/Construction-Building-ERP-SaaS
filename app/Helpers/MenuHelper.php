@@ -33,6 +33,7 @@ class MenuHelper
                 'name' => 'Catalog & Stock',
                 'subItems' => [
                     ['name' => 'Products', 'path' => '/app/products'],
+                    ['name' => 'Materials', 'path' => '/app/materials'],
                     ['name' => 'Categories', 'path' => '/app/categories'],
                     ['name' => 'Units', 'path' => '/app/units'],
                     ['name' => 'Warehouses', 'path' => '/app/warehouses'],
@@ -46,6 +47,10 @@ class MenuHelper
                 'subItems' => [
                     ['name' => 'Purchases', 'path' => '/app/purchases'],
                     ['name' => 'Purchase Returns', 'path' => '/app/purchase-returns'],
+                    ['name' => 'Orders', 'path' => '/app/orders'],
+                    ['name' => 'LPOs', 'path' => '/app/lpos'],
+                    ['name' => 'Invoices', 'path' => '/app/invoices'],
+                    ['name' => 'Returns', 'path' => '/app/returns'],
                     ['name' => 'Sales', 'path' => '/app/sales'],
                     ['name' => 'Sales Returns', 'path' => '/app/sale-returns'],
                     ['name' => 'Wastage', 'path' => '/app/wastage'],
@@ -71,8 +76,8 @@ class MenuHelper
                 'subItems' => [
                     ['name' => 'Users', 'path' => '/app/users'],
                     ['name' => 'Roles', 'path' => '/app/roles'],
-                    ['name' => 'Billing & Plan', 'path' => '/app/billing'],
                     ['name' => 'Company Settings', 'path' => '/app/settings'],
+                    ['name' => 'Support', 'path' => '/app/support'],
                 ],
             ],
         ];

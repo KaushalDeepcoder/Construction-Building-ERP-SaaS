@@ -1,3 +1,21 @@
+@php
+    $headerUser = auth()->user();
+    $headerIsSuperAdmin = $headerUser && method_exists($headerUser, 'isSuperAdmin') && $headerUser->isSuperAdmin();
+    $headerPlatformLogo = \App\Models\PlatformSetting::getValue('general', 'platform_logo', '');
+    $headerPlatformName = \App\Models\PlatformSetting::getValue('general', 'platform_name', '');
+
+    if ($headerIsSuperAdmin) {
+        $headerBrandLogo = $headerPlatformLogo;
+        $headerBrandName = $headerPlatformName ?: config('app.name', 'Construction ERP');
+        $headerHomeUrl = route('admin.dashboard');
+    } else {
+        $headerCompany = app(\App\Services\CompanyContext::class)->getCompany();
+        $headerTenant = app(\App\Services\TenantContext::class)->getTenant();
+        $headerBrandLogo = $headerCompany?->logo_path ?: ($headerTenant?->logo_path ?: $headerPlatformLogo);
+        $headerBrandName = $headerCompany?->name ?: ($headerTenant?->name ?: ($headerPlatformName ?: config('app.name', 'Construction ERP')));
+        $headerHomeUrl = url('/');
+    }
+@endphp
 <header
     class="sticky top-0 z-50 flex w-full shrink-0 border-gray-200 bg-white xl:border-b dark:border-gray-800 dark:bg-gray-900"
     x-data="{
@@ -25,9 +43,17 @@
             </x-ui.button>
 
             <!-- Logo (mobile only) -->
-            <a href="/" class="xl:hidden">
-                <img width="154" height="32" class="dark:hidden" src="/assets/images/logo/logo.svg" alt="Logo" />
-                <img width="154" height="32" class="hidden dark:block" src="/assets/images/logo/logo-dark.svg" alt="Logo" />
+            <a href="{{ $headerHomeUrl }}" class="xl:hidden flex items-center gap-2 min-w-0">
+                @if ($headerBrandLogo)
+                    <img class="h-8 w-auto max-w-[140px] rounded object-contain shrink-0" src="{{ asset('storage/' . $headerBrandLogo) }}" alt="{{ $headerBrandName }}" />
+                    <span class="truncate text-base font-bold text-gray-900 dark:text-white">{{ $headerBrandName }}</span>
+                @elseif ($headerBrandName)
+                    <img class="h-8 w-8 shrink-0" src="/assets/images/logo/logo-icon.svg" alt="{{ $headerBrandName }}" width="32" height="32" />
+                    <span class="truncate text-base font-bold text-gray-900 dark:text-white">{{ $headerBrandName }}</span>
+                @else
+                    <img width="154" height="32" class="dark:hidden" src="/assets/images/logo/logo.svg" alt="Logo" />
+                    <img width="154" height="32" class="hidden dark:block" src="/assets/images/logo/logo-dark.svg" alt="Logo" />
+                @endif
             </a>
 
             <!-- Application menu toggle (mobile only) -->

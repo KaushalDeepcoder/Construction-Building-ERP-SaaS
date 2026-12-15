@@ -4,12 +4,17 @@ namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\InventoryStock;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\Unit;
+use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -17,7 +22,7 @@ class ProductController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = Product::query()->with(['category', 'unit']);
+        $query = Product::query()->with(['category', 'unit', 'images']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('sku', 'like', "%{$search}%"));
@@ -39,21 +44,32 @@ class ProductController extends Controller
         $categories = Category::query()->orderBy('name')->get();
         $units = Unit::query()->orderBy('name')->get();
         $materials = Product::query()->whereIn('is_product', [0, 2])->orderBy('name')->get();
+        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
 
-        return view('company.products.create', compact('categories', 'units', 'materials'));
+        return view('company.products.create', compact('categories', 'units', 'materials', 'warehouses'));
     }
 
     public function store(Request $request, TenantContext $context, CompanyContext $companyContext): RedirectResponse
     {
         $validated = $this->validateProduct($request, $context->getTenantId());
+        $validated['sku'] = ! empty($validated['sku']) ? $validated['sku'] : 'PRD-'.strtoupper(Str::random(6));
         $validated['is_active'] = $request->boolean('is_active', true);
         $validated['is_product'] = (int) ($validated['is_product'] ?? 1);
         $validated['item_type'] = $validated['item_type'] ?? 'product';
         $validated['conversion_rate'] = $validated['conversion_rate'] ?? 1;
         $validated['store'] = $validated['store'] ?? 'both';
+        $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
+        $validated['selling_price'] = $validated['selling_price'] ?? 0;
+        $validated['reorder_level'] = $validated['reorder_level'] ?? 0;
 
         $materials = $validated['materials'] ?? [];
-        unset($validated['materials']);
+        $storeStocks = $validated['store_stocks'] ?? [];
+        unset($validated['materials'], $validated['store_stocks'], $validated['images']);
+
+        $validated['store_stock_settings'] = $this->buildStoreStockSettings($storeStocks);
+        if (! empty($storeStocks)) {
+            $validated['available_qty'] = collect($storeStocks)->sum(fn ($s) => (float) ($s['available_qty'] ?? 0));
+        }
 
         $product = Product::create($validated);
 
@@ -61,30 +77,48 @@ class ProductController extends Controller
             $this->syncMaterials($product, $materials, $context->getTenantId(), $companyContext->getCompanyId());
         }
 
+        $this->syncWarehouseStocks($product, $storeStocks, $context->getTenantId(), $companyContext->getCompanyId());
+        $this->storeUploadedImages($request, $product, $context->getTenantId(), $companyContext->getCompanyId());
+
         return redirect()->route('company.products.index')->with('status', 'Product created successfully.');
     }
 
     public function edit(Product $product): View
     {
+        $product->load(['images', 'materials', 'stocks']);
         $categories = Category::query()->orderBy('name')->get();
         $units = Unit::query()->orderBy('name')->get();
         $materials = Product::query()->whereIn('is_product', [0, 2])->where('id', '!=', $product->id)->orderBy('name')->get();
+        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
 
-        return view('company.products.edit', compact('product', 'categories', 'units', 'materials'));
+        return view('company.products.edit', compact('product', 'categories', 'units', 'materials', 'warehouses'));
     }
 
     public function update(Request $request, Product $product, TenantContext $context, CompanyContext $companyContext): RedirectResponse
     {
         $validated = $this->validateProduct($request, $context->getTenantId(), $product->id);
+        $validated['sku'] = ! empty($validated['sku']) ? $validated['sku'] : $product->sku;
         $validated['is_active'] = $request->boolean('is_active');
         $materials = $validated['materials'] ?? null;
-        unset($validated['materials']);
+        $storeStocks = $validated['store_stocks'] ?? [];
+        unset($validated['materials'], $validated['store_stocks'], $validated['images']);
+
+        if (! empty($storeStocks)) {
+            $validated['store_stock_settings'] = $this->buildStoreStockSettings($storeStocks);
+            $validated['available_qty'] = collect($storeStocks)->sum(fn ($s) => (float) ($s['available_qty'] ?? 0));
+        }
 
         $product->update($validated);
 
         if ($materials !== null) {
             $this->syncMaterials($product, $materials, $context->getTenantId(), $companyContext->getCompanyId());
         }
+
+        if (! empty($storeStocks)) {
+            $this->syncWarehouseStocks($product, $storeStocks, $context->getTenantId(), $companyContext->getCompanyId());
+        }
+
+        $this->storeUploadedImages($request, $product, $context->getTenantId(), $companyContext->getCompanyId());
 
         return redirect()->route('company.products.index')->with('status', 'Product updated successfully.');
     }
@@ -94,6 +128,16 @@ class ProductController extends Controller
         $product->delete();
 
         return redirect()->route('company.products.index')->with('status', 'Product deleted.');
+    }
+
+    public function destroyImage(Product $product, ProductImage $image): RedirectResponse
+    {
+        if ((int) $image->product_id === (int) $product->id) {
+            Storage::disk('public')->delete($image->image_path);
+            $image->delete();
+        }
+
+        return back()->with('status', 'Image removed.');
     }
 
     /**
@@ -117,12 +161,80 @@ class ProductController extends Controller
     }
 
     /**
+     * @param  array<string, array<string, mixed>>  $storeStocks
+     * @return array<string, array{low_stock_threshold: int}>
+     */
+    private function buildStoreStockSettings(array $storeStocks): array
+    {
+        $settings = [];
+        foreach ($storeStocks as $code => $data) {
+            $settings[$code] = [
+                'low_stock_threshold' => (int) ($data['low_stock_threshold'] ?? 0),
+            ];
+        }
+
+        return $settings;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $storeStocks
+     */
+    private function syncWarehouseStocks(Product $product, array $storeStocks, int $tenantId, ?int $companyId): void
+    {
+        if (empty($storeStocks)) {
+            return;
+        }
+
+        $warehouses = Warehouse::query()->whereIn('code', array_keys($storeStocks))->get()->keyBy('code');
+        foreach ($storeStocks as $code => $data) {
+            $wh = $warehouses[$code] ?? null;
+            if (! $wh) {
+                continue;
+            }
+            InventoryStock::updateOrCreate(
+                [
+                    'tenant_id' => $tenantId,
+                    'warehouse_id' => $wh->id,
+                    'product_id' => $product->id,
+                ],
+                [
+                    'company_id' => $companyId,
+                    'quantity' => (float) ($data['available_qty'] ?? 0),
+                ]
+            );
+        }
+    }
+
+    private function storeUploadedImages(Request $request, Product $product, int $tenantId, ?int $companyId): void
+    {
+        if (! $request->hasFile('images')) {
+            return;
+        }
+
+        $sort = (int) $product->images()->max('sort_order');
+        foreach ((array) $request->file('images') as $file) {
+            if (! $file || ! $file->isValid()) {
+                continue;
+            }
+            $path = $file->store("tenants/{$tenantId}/products/{$product->id}", 'public');
+            ProductImage::create([
+                'tenant_id' => $tenantId,
+                'company_id' => $companyId,
+                'product_id' => $product->id,
+                'image_path' => $path,
+                'is_primary' => $sort === 0,
+                'sort_order' => ++$sort,
+            ]);
+        }
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function validateProduct(Request $request, int $tenantId, ?int $ignoreId = null): array
     {
         return $request->validate([
-            'sku' => ['required', 'string', 'max:80', Rule::unique('products', 'sku')->where('tenant_id', $tenantId)->ignore($ignoreId)],
+            'sku' => ['nullable', 'string', 'max:80', Rule::unique('products', 'sku')->where('tenant_id', $tenantId)->ignore($ignoreId)],
             'name' => ['required', 'string', 'max:191'],
             'category_id' => ['nullable', Rule::exists('categories', 'id')->where('tenant_id', $tenantId)],
             'unit_id' => ['nullable', Rule::exists('units', 'id')->where('tenant_id', $tenantId)],
@@ -132,13 +244,17 @@ class ProductController extends Controller
             'conversion_rate' => ['nullable', 'numeric', 'min:0.0001'],
             'store' => ['nullable', 'string', 'max:50'],
             'store_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
-            'purchase_price' => ['required', 'numeric', 'min:0'],
-            'selling_price' => ['required', 'numeric', 'min:0'],
-            'reorder_level' => ['required', 'numeric', 'min:0'],
+            'purchase_price' => ['nullable', 'numeric', 'min:0'],
+            'selling_price' => ['nullable', 'numeric', 'min:0'],
+            'reorder_level' => ['nullable', 'numeric', 'min:0'],
             'low_stock_threshold' => ['nullable', 'integer', 'min:0'],
-            'store_stock_settings' => ['nullable', 'array'],
+            'store_stocks' => ['nullable', 'array'],
+            'store_stocks.*.available_qty' => ['nullable', 'numeric', 'min:0'],
+            'store_stocks.*.low_stock_threshold' => ['nullable', 'integer', 'min:0'],
             'available_qty' => ['nullable', 'numeric', 'min:0'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'images' => ['nullable', 'array'],
+            'images.*' => ['image', 'max:2048'],
             'materials' => ['nullable', 'array'],
             'materials.*.material_id' => ['nullable', 'integer', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
             'materials.*.quantity' => ['nullable', 'numeric', 'min:0'],

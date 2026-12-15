@@ -1,9 +1,30 @@
 @php
     use App\Helpers\MenuHelper;
+    use App\Models\PlatformSetting;
+    use App\Services\CompanyContext;
+    use App\Services\TenantContext;
+
     $menuGroups = MenuHelper::getMenuGroups();
 
     // Get current path
     $currentPath = request()->path();
+
+    $authUser = auth()->user();
+    $isSuperAdminUser = $authUser && method_exists($authUser, 'isSuperAdmin') && $authUser->isSuperAdmin();
+    $platformLogo = PlatformSetting::getValue('general', 'platform_logo', '');
+    $platformName = PlatformSetting::getValue('general', 'platform_name', '');
+
+    if ($isSuperAdminUser) {
+        $brandLogo = $platformLogo;
+        $brandName = $platformName ?: config('app.name', 'Construction ERP');
+        $brandHomeUrl = route('admin.dashboard');
+    } else {
+        $activeCompany = app(CompanyContext::class)->getCompany();
+        $activeTenant = app(TenantContext::class)->getTenant();
+        $brandLogo = $activeCompany?->logo_path ?: ($activeTenant?->logo_path ?: $platformLogo);
+        $brandName = $activeCompany?->name ?: ($activeTenant?->name ?: ($platformName ?: config('app.name', 'Construction ERP')));
+        $brandHomeUrl = url('/');
+    }
 @endphp
 
 <aside id="sidebar"
@@ -58,12 +79,30 @@
     @mouseleave="$store.sidebar.setHovered(false)">
     <!-- Logo Section -->
     <div class="py-8 flex items-center gap-2" :class="(!$store.sidebar.isExpanded && !$store.sidebar.isHovered && !$store.sidebar.isMobileOpen) ? 'justify-center' : 'justify-between'">
-        <a href="/">
-            <div class="hidden [.sidebar-expanded_&]:block">
-                <img class="dark:hidden" src="/assets/images/logo/logo.svg" alt="Logo" width="150" height="40" />
-                <img class="hidden dark:block" src="/assets/images/logo/logo-dark.svg" alt="Logo" width="150" height="40" />
-            </div>
-            <img class="block [.sidebar-expanded_&]:hidden" src="/assets/images/logo/logo-icon.svg" alt="Logo" width="32" height="32" />
+        <a href="{{ $brandHomeUrl }}" class="flex items-center gap-2.5 min-w-0">
+            @if ($brandLogo)
+                <div class="hidden [.sidebar-expanded_&]:block min-w-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <img class="h-9 w-auto max-w-[140px] rounded object-contain shrink-0" src="{{ asset('storage/' . $brandLogo) }}" alt="{{ $brandName }}" />
+                        <span class="truncate text-lg font-bold text-gray-900 dark:text-white">{{ $brandName }}</span>
+                    </div>
+                </div>
+                <img class="block [.sidebar-expanded_&]:hidden h-8 w-8 rounded object-contain" src="{{ asset('storage/' . $brandLogo) }}" alt="{{ $brandName }}" />
+            @elseif ($brandName)
+                <div class="hidden [.sidebar-expanded_&]:block min-w-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <img class="h-8 w-8 shrink-0" src="/assets/images/logo/logo-icon.svg" alt="{{ $brandName }}" width="32" height="32" />
+                        <span class="truncate text-lg font-bold text-gray-900 dark:text-white">{{ $brandName }}</span>
+                    </div>
+                </div>
+                <img class="block [.sidebar-expanded_&]:hidden" src="/assets/images/logo/logo-icon.svg" alt="{{ $brandName }}" width="32" height="32" />
+            @else
+                <div class="hidden [.sidebar-expanded_&]:block">
+                    <img class="dark:hidden" src="/assets/images/logo/logo.svg" alt="Logo" width="150" height="40" />
+                    <img class="hidden dark:block" src="/assets/images/logo/logo-dark.svg" alt="Logo" width="150" height="40" />
+                </div>
+                <img class="block [.sidebar-expanded_&]:hidden" src="/assets/images/logo/logo-icon.svg" alt="Logo" width="32" height="32" />
+            @endif
         </a>
     </div>
 
@@ -202,11 +241,6 @@
                 @endforeach
             </div>
         </nav>
-
-        <!-- Sidebar Widget -->
-        <div x-data x-show="$store.sidebar.isExpanded || $store.sidebar.isHovered || $store.sidebar.isMobileOpen" x-transition class="mt-auto">
-            @include('layouts.sidebar-widget')
-        </div>
 
     </div>
 </aside>

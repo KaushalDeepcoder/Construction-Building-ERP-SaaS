@@ -1,9 +1,6 @@
 @extends('layouts.app')
 
 @section('content')
-@php
-    $availableModules = config('saas.modules', []);
-@endphp
 <div class="mx-auto max-w-3xl space-y-6">
     <div class="flex items-center justify-between">
         <h1 class="text-2xl font-bold text-gray-800 dark:text-white/90">Create Subscription Plan</h1>
@@ -34,20 +31,12 @@
                 <input type="number" name="trial_days" value="{{ old('trial_days', 14) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
             </div>
             <div>
-                <label class="mb-1 block text-sm font-medium">Display Order *</label>
-                <input type="number" name="display_order" value="{{ old('display_order', 0) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-            </div>
-            <div>
                 <label class="mb-1 block text-sm font-medium">Max Users (-1 = unlimited) *</label>
                 <input type="number" name="max_users" value="{{ old('max_users', 10) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
             </div>
             <div>
                 <label class="mb-1 block text-sm font-medium">Max Sites (-1 = unlimited) *</label>
                 <input type="number" name="max_sites" value="{{ old('max_sites', 5) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-            </div>
-            <div>
-                <label class="mb-1 block text-sm font-medium">Storage Limit MB (-1 = unlimited) *</label>
-                <input type="number" name="storage_mb" value="{{ old('storage_mb', 2048) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
             </div>
         </div>
 
@@ -56,26 +45,8 @@
             <textarea name="description" rows="2" class="w-full rounded-lg border border-gray-300 bg-transparent p-3 text-sm dark:border-gray-700">{{ old('description') }}</textarea>
         </div>
 
-        <div>
-            <label class="mb-2 block text-sm font-medium">Included Modules</label>
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                @foreach ($availableModules as $key => $label)
-                    <label class="inline-flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="modules[]" value="{{ $key }}" checked class="rounded border-gray-300 text-brand-500" />
-                        <span>{{ $label }}</span>
-                    </label>
-                @endforeach
-            </div>
-        </div>
-
-        <div>
-            <label class="mb-1 block text-sm font-medium">Features (one per line)</label>
-            <textarea name="features_text" rows="3" class="w-full rounded-lg border border-gray-300 bg-transparent p-3 text-sm dark:border-gray-700">{{ old('features_text') }}</textarea>
-        </div>
-
         <div class="flex gap-6">
             <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="is_active" value="1" checked /> Active</label>
-            <label class="inline-flex items-center gap-2 text-sm"><input type="checkbox" name="is_featured" value="1" /> Featured</label>
         </div>
 
         <div class="flex justify-end">

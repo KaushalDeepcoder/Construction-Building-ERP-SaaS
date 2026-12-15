@@ -8,6 +8,7 @@ use App\Models\SubscriptionHistory;
 use App\Models\SubscriptionInvoice;
 use App\Models\SubscriptionPlan;
 use App\Models\Tenant;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -45,7 +46,7 @@ class SubscriptionController extends Controller
         return view('admin.subscriptions.create', compact('tenants', 'plans'));
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, SubscriptionService $subscriptionService): RedirectResponse
     {
         $validated = $request->validate([
             'tenant_id' => ['required', 'exists:tenants,id'],
@@ -55,7 +56,7 @@ class SubscriptionController extends Controller
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $subscription = DB::transaction(function () use ($validated, $request): Subscription {
+        $subscription = DB::transaction(function () use ($validated, $request, $subscriptionService): Subscription {
             $plan = SubscriptionPlan::query()->findOrFail($validated['plan_id']);
             $tenant = Tenant::query()->findOrFail($validated['tenant_id']);
 
@@ -88,24 +89,10 @@ class SubscriptionController extends Controller
             ]);
 
             if ($amount > 0) {
-                $invoiceNumber = 'INV-'.date('Y').'-'.str_pad((string) (SubscriptionInvoice::query()->max('id') + 1), 5, '0', STR_PAD_LEFT);
-                SubscriptionInvoice::create([
-                    'tenant_id' => $tenant->id,
-                    'subscription_id' => $subscription->id,
-                    'invoice_number' => $invoiceNumber,
-                    'subtotal' => $amount,
-                    'total_amount' => $amount,
-                    'currency' => $plan->currency,
-                    'status' => $validated['status'] === 'active' ? 'paid' : 'unpaid',
-                    'issued_at' => $now,
-                    'due_at' => $now->copy()->addDays(7),
-                    'paid_at' => $validated['status'] === 'active' ? $now : null,
-                    'billing_snapshot' => [
-                        'tenant_name' => $tenant->name,
-                        'plan_name' => $plan->name,
-                        'billing_cycle' => $validated['billing_cycle'],
-                    ],
-                ]);
+                $invoice = $subscriptionService->generateInvoice($tenant, $subscription, $plan, $validated['billing_cycle'], $amount);
+                if ($validated['status'] === 'active') {
+                    $invoice->update(['status' => 'paid', 'paid_at' => $now]);
+                }
             }
 
             SubscriptionHistory::create([
@@ -129,8 +116,30 @@ class SubscriptionController extends Controller
     public function show(Subscription $subscription): View
     {
         $subscription->load(['tenant', 'plan', 'invoices', 'payments', 'histories.performer']);
+        $plans = SubscriptionPlan::query()->where('is_active', true)->orderBy('display_order')->get();
 
-        return view('admin.subscriptions.show', compact('subscription'));
+        return view('admin.subscriptions.show', compact('subscription', 'plans'));
+    }
+
+    public function changePlan(Request $request, Subscription $subscription, SubscriptionService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'plan_id' => ['required', 'exists:subscription_plans,id'],
+            'billing_cycle' => ['required', Rule::in(['monthly', 'yearly'])],
+        ]);
+
+        $newPlan = SubscriptionPlan::query()->findOrFail($validated['plan_id']);
+        $service->changePlan($subscription, $newPlan, $validated['billing_cycle'], $request->user());
+
+        return back()->with('status', "Subscription plan changed to {$newPlan->name}.");
+    }
+
+    public function renew(Request $request, Subscription $subscription, SubscriptionService $service): RedirectResponse
+    {
+        $cycle = $subscription->billing_cycle === 'yearly' ? 'yearly' : 'monthly';
+        $renewed = $service->subscribeOrRenew($subscription->tenant, $subscription->plan, $cycle, $request->user(), true);
+
+        return redirect()->route('admin.subscriptions.show', $renewed)->with('status', 'Subscription renewed.');
     }
 
     public function updateStatus(Request $request, Subscription $subscription): RedirectResponse

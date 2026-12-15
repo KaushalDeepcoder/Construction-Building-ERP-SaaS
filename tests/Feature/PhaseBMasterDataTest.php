@@ -172,5 +172,23 @@ class PhaseBMasterDataTest extends TestCase
         $this->assertCount(0, Supplier::all());
         $this->assertCount(0, Warehouse::all());
         $this->assertCount(0, Product::all());
+        $this->actingAs($user)
+            ->get(route('company.products.create'))
+            ->assertOk()
+            ->assertSee('Product Images')
+            ->assertSee('Stock Management (Store-Wise)')
+            ->assertSee('Purchase Unit')
+            ->assertSee('Conversion Rate');
+
+        $this->actingAs($user)
+            ->get(route('company.sites.create'))
+            ->assertOk()
+            ->assertSee('Nearby Store')
+            ->assertSee('Estimated Budget')
+            ->assertSee('Contact Person');
+
+        $this->actingAs($user)->get(route('company.materials.create'))->assertOk()->assertSee('Add Material');
+        $this->actingAs($user)->get(route('company.customers.create'))->assertOk()->assertSee('Tax / TIN Number');
+        $this->actingAs($user)->get(route('company.suppliers.create'))->assertOk()->assertSee('Supplier Type');
     }
 }

@@ -7,9 +7,8 @@
     <form method="POST" action="{{ route('admin.domains.store') }}" class="space-y-4 rounded-2xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-white/[0.03]">
         @csrf
         <div><label class="mb-1 block text-sm font-medium">Domain Hostname *</label><input type="text" name="domain" value="{{ old('domain') }}" required placeholder="erp.example.com" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />@error('domain')<p class="mt-1 text-xs text-error-500">{{ $message }}</p>@enderror</div>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div><label class="mb-1 block text-sm font-medium">Type *</label><select name="type" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900"><option value="shared">Shared</option><option value="custom">Custom</option></select></div>
-            <div><label class="mb-1 block text-sm font-medium">SSL Status *</label><select name="ssl_status" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900"><option value="none">None</option><option value="pending">Pending</option><option value="active">Active</option><option value="failed">Failed</option></select></div>
             <div><label class="mb-1 block text-sm font-medium">Status *</label><select name="status" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900"><option value="pending">Pending</option><option value="active">Active</option><option value="inactive">Inactive</option></select></div>
         </div>
         <div>

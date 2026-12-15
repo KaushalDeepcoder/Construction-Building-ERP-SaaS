@@ -1,8 +1,12 @@
 <x-ui.dropdown-menu>
     <x-ui.dropdown-menu.trigger class="dropdown-toggle flex items-center text-gray-700 dark:text-gray-400">
-        <span class="me-3 flex h-10 w-10 items-center justify-center rounded-lg bg-brand-500/10 text-sm font-semibold text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
-            {{ strtoupper(substr(auth()->user()?->name ?? 'U', 0, 2)) }}
-        </span>
+        @if (auth()->user()?->avatar_path)
+            <img src="{{ asset('storage/' . auth()->user()->avatar_path) }}" alt="{{ auth()->user()?->name ?? 'Account' }}" class="me-3 h-10 w-10 rounded-lg object-cover border border-gray-200 dark:border-gray-700" />
+        @else
+            <span class="me-3 flex h-10 w-10 items-center justify-center rounded-lg bg-brand-500/10 text-sm font-semibold text-brand-600 dark:bg-brand-500/20 dark:text-brand-400">
+                {{ strtoupper(substr(auth()->user()?->name ?? 'U', 0, 2)) }}
+            </span>
+        @endif
 
         <span class="me-1 block text-sm font-medium">{{ auth()->user()?->name ?? 'Account' }}</span>
 
@@ -17,24 +21,31 @@
 
         <x-ui.dropdown-menu.separator />
 
-        <x-ui.dropdown-menu.item to="/profile">
+        @php
+            $isSa = auth()->user()?->isSuperAdmin();
+            $profileUrl = $isSa ? route('admin.profile.edit') : route('company.settings.index');
+            $settingsUrl = $isSa ? route('admin.settings.index') : route('company.settings.index');
+            $supportUrl = $isSa ? route('admin.support.index') : route('company.support.index');
+        @endphp
+
+        <x-ui.dropdown-menu.item to="{{ $profileUrl }}">
             <x-svg.user-circle class="size-6" />
             {{ __('userDropdown.editProfile') }}
         </x-ui.dropdown-menu.item>
 
-        <x-ui.dropdown-menu.item to="/app/settings">
+        <x-ui.dropdown-menu.item to="{{ $settingsUrl }}">
             <x-svg.gear class="size-6" />
             {{ __('userDropdown.accountSettings') }}
         </x-ui.dropdown-menu.item>
 
-        @if (auth()->user() && ! auth()->user()->isSuperAdmin() && auth()->user()->activeTenants()->count() > 1)
+        @if (auth()->user() && ! $isSa && auth()->user()->activeTenants()->count() > 1)
             <x-ui.dropdown-menu.item to="{{ route('company.select') }}">
                 <x-svg.users class="size-6" />
                 Switch Company
             </x-ui.dropdown-menu.item>
         @endif
 
-        <x-ui.dropdown-menu.item to="/profile">
+        <x-ui.dropdown-menu.item to="{{ $supportUrl }}">
             <x-svg.info-circle class="size-6" />
             {{ __('userDropdown.support') }}
         </x-ui.dropdown-menu.item>

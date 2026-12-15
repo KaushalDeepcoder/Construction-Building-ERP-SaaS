@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Unit;
+use App\Models\Warehouse;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,8 +37,9 @@ class MaterialController extends Controller
     {
         $categories = Category::query()->orderBy('name')->get();
         $units = Unit::query()->orderBy('name')->get();
+        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
 
-        return view('company.products.create', compact('categories', 'units'));
+        return view('company.products.create', compact('categories', 'units', 'warehouses'));
     }
 
     public function store(Request $request, TenantContext $context): RedirectResponse
@@ -56,10 +58,12 @@ class MaterialController extends Controller
 
     public function edit(Product $material): View
     {
+        $material->load(['images', 'stocks']);
         $categories = Category::query()->orderBy('name')->get();
         $units = Unit::query()->orderBy('name')->get();
+        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
 
-        return view('company.products.edit', ['product' => $material, 'categories' => $categories, 'units' => $units]);
+        return view('company.products.edit', ['product' => $material, 'categories' => $categories, 'units' => $units, 'warehouses' => $warehouses]);
     }
 
     public function update(Request $request, Product $material, TenantContext $context): RedirectResponse

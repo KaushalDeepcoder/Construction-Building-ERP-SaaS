@@ -56,28 +56,21 @@ class Phase6SubscriptionBillingTest extends TestCase
         $this->assertSame('pending_payment', $subscription->status);
         $this->assertSame('unpaid', $invoice->status);
 
-        // Company submits manual payment
+        // Company user with pending_payment cannot access billing/ERP until Super Admin activates
         $this->actingAs($companyAdmin)
-            ->post('/app/billing/payments', [
-                'invoice_id' => $invoice->id,
-                'amount' => 99.00,
-                'payment_method' => 'bank_transfer',
-                'transaction_reference' => 'UTR12345678',
-                'proof' => UploadedFile::fake()->create('receipt.pdf', 100, 'application/pdf'),
-            ])
-            ->assertRedirect(route('company.billing.index'));
+            ->get('/app/billing')
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('subscription');
+        $this->assertGuest();
 
-        $payment = SubscriptionPayment::withoutTenantScope()->where('tenant_id', $tenant->id)->firstOrFail();
-        $this->assertSame('pending', $payment->status);
-        Storage::disk('local')->assertExists($payment->proof_path);
-
-        // Super Admin approves payment
+        // Super Admin marks invoice paid, activating the subscription and generating receipt
         $this->actingAs($superAdmin)
-            ->post("/admin/payments/{$payment->id}/approve")
+            ->post("/admin/invoices/{$invoice->id}/mark-paid")
             ->assertRedirect();
 
-        $this->assertSame('approved', $payment->fresh()->status);
-        $this->assertNotNull($payment->fresh()->receipt_number);
+        $payment = SubscriptionPayment::withoutTenantScope()->where('tenant_id', $tenant->id)->firstOrFail();
+        $this->assertSame('approved', $payment->status);
+        $this->assertNotNull($payment->receipt_number);
         $this->assertSame('paid', $invoice->fresh()->status);
         $this->assertSame('active', $subscription->fresh()->status);
 
@@ -118,15 +111,23 @@ class Phase6SubscriptionBillingTest extends TestCase
         ]);
 
         $admin = $tenant->users()->firstOrFail();
-        $this->actingAs($admin);
+        $superAdmin = User::create([
+            'is_super_admin' => true,
+            'name' => 'SA Switch',
+            'email' => 'sa-switch@erp.test',
+            'password' => bcrypt('Secret@123'),
+            'status' => 'active',
+        ]);
+        $sub = $tenant->latestSubscription->fresh();
+        $this->actingAs($superAdmin);
 
         // Upgrade Starter -> Enterprise
-        $this->post('/app/billing/subscribe', [
+        $this->post(route('admin.subscriptions.change-plan', $sub), [
             'plan_id' => $enterprise->id,
             'billing_cycle' => 'monthly',
         ])->assertRedirect();
 
-        $sub = $tenant->latestSubscription->fresh();
+        $sub = $sub->fresh();
         $this->assertSame($enterprise->id, $sub->plan_id);
         $this->assertDatabaseHas('subscription_histories', [
             'subscription_id' => $sub->id,
@@ -134,7 +135,7 @@ class Phase6SubscriptionBillingTest extends TestCase
         ]);
 
         // Downgrade Enterprise -> Starter (retains tenant & user data)
-        $this->post('/app/billing/subscribe', [
+        $this->post(route('admin.subscriptions.change-plan', $sub), [
             'plan_id' => $starter->id,
             'billing_cycle' => 'monthly',
         ])->assertRedirect();
@@ -176,8 +177,12 @@ class Phase6SubscriptionBillingTest extends TestCase
 
         $this->assertSame('expired', $sub->fresh()->status);
 
-        // Expired tenant retains data and can still access billing to renew
+        // Expired tenant is logged out and redirected to login until Super Admin renews
         $admin = $tenant->users()->firstOrFail();
-        $this->actingAs($admin)->get('/app/billing')->assertStatus(200);
+        $this->actingAs($admin)
+            ->get('/app/billing')
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('subscription');
+        $this->assertGuest();
     }
 }

@@ -31,6 +31,12 @@
                     </div>
                 @endif
 
+                @error('subscription')
+                    <div class="mb-5 rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700 dark:border-error-800/40 dark:bg-error-500/10 dark:text-error-400">
+                        {{ $message }}
+                    </div>
+                @enderror
+
                 <form method="POST" action="{{ route('login') }}" class="space-y-5">
                     @csrf
 
@@ -119,7 +125,7 @@
         <div class="relative hidden w-full items-center justify-center bg-brand-950 dark:bg-white/5 lg:grid lg:w-1/2">
             <div class="relative z-10 flex max-w-md flex-col items-center px-8 text-center">
                 <div class="mb-4 inline-flex items-center rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/90">
-                    Construction Building ERP SaaS
+                    {{ \App\Models\PlatformSetting::getValue('general', 'platform_name', config('app.name', 'Construction Building ERP SaaS')) }}
                 </div>
                 <h2 class="mb-3 text-2xl font-bold text-white">
                     Manage Sites, Inventory &amp; Accounts in One Place

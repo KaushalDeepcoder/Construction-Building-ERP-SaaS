@@ -48,11 +48,15 @@ class Phase7TenantIsolationAndEnforcementTest extends TestCase
 
         $this->actingAs($admin)
             ->get('/app/users')
-            ->assertRedirect(route('company.billing.index'));
+            ->assertRedirect(route('login'))
+            ->assertSessionHasErrors('subscription');
+        $this->assertGuest();
 
-        $this->actingAs($admin)
-            ->get('/app/billing')
-            ->assertStatus(200);
+        $this->post('/login', [
+            'email' => 'admin@exp.test',
+            'password' => 'Secret@123',
+        ])->assertRedirect(route('login'))->assertSessionHasErrors('subscription');
+        $this->assertGuest();
     }
 
     public function test_dynamic_module_middleware_blocks_unsubscribed_modules(): void

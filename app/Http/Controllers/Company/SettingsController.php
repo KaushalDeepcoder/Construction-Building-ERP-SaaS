@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
 use App\Models\TenantSetting;
+use App\Services\CompanyContext;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -24,9 +25,10 @@ class SettingsController extends Controller
         return view('company.settings.index', compact('tenant', 'settings'));
     }
 
-    public function update(Request $request, TenantContext $context): RedirectResponse
+    public function update(Request $request, TenantContext $context, CompanyContext $companyContext): RedirectResponse
     {
         $tenant = $context->getTenant();
+        $company = $companyContext->getCompany();
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:191'],
@@ -46,7 +48,7 @@ class SettingsController extends Controller
             'date_format' => ['required', 'string', 'max:20'],
         ]);
 
-        DB::transaction(function () use ($request, $tenant, $validated): void {
+        DB::transaction(function () use ($request, $tenant, $company, $validated): void {
             $logoPath = $tenant->logo_path;
 
             if ($request->hasFile('logo')) {
@@ -70,6 +72,17 @@ class SettingsController extends Controller
                 'primary_color' => $validated['primary_color'] ?? $tenant->primary_color,
                 'logo_path' => $logoPath,
             ]);
+
+            if ($company) {
+                $company->update([
+                    'name' => $validated['name'],
+                    'email' => $validated['email'],
+                    'phone' => $validated['phone'] ?? null,
+                    'tin_number' => $validated['tax_number'] ?? null,
+                    'address' => $validated['address_line_1'] ?? null,
+                    'logo_path' => $logoPath,
+                ]);
+            }
 
             foreach ([
                 'currency' => strtoupper($validated['currency']),

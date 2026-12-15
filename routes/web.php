@@ -27,6 +27,7 @@ use App\Http\Controllers\Company\SiteBudgetController as CompanySiteBudgetContro
 use App\Http\Controllers\Company\SiteController as CompanySiteController;
 use App\Http\Controllers\Company\StatementController as CompanyStatementController;
 use App\Http\Controllers\Company\SupplierController as CompanySupplierController;
+use App\Http\Controllers\Company\SupportTicketController as CompanySupportTicketController;
 use App\Http\Controllers\Company\UnitController as CompanyUnitController;
 use App\Http\Controllers\Company\UserController as CompanyUserController;
 use App\Http\Controllers\Company\WarehouseController as CompanyWarehouseController;
@@ -37,6 +38,7 @@ use App\Http\Controllers\SuperAdmin\DashboardController as SuperAdminDashboardCo
 use App\Http\Controllers\SuperAdmin\DomainController as SuperAdminDomainController;
 use App\Http\Controllers\SuperAdmin\InvoiceController;
 use App\Http\Controllers\SuperAdmin\PaymentController;
+use App\Http\Controllers\SuperAdmin\ProfileController as SuperAdminProfileController;
 use App\Http\Controllers\SuperAdmin\ReportController;
 use App\Http\Controllers\SuperAdmin\SettingController;
 use App\Http\Controllers\SuperAdmin\SubscriptionController;
@@ -74,6 +76,8 @@ Route::middleware(['auth', 'super.admin'])
 
         Route::resource('subscriptions', SubscriptionController::class)->only(['index', 'create', 'store', 'show']);
         Route::patch('subscriptions/{subscription}/status', [SubscriptionController::class, 'updateStatus'])->name('subscriptions.status');
+        Route::post('subscriptions/{subscription}/change-plan', [SubscriptionController::class, 'changePlan'])->name('subscriptions.change-plan');
+        Route::post('subscriptions/{subscription}/renew', [SubscriptionController::class, 'renew'])->name('subscriptions.renew');
 
         Route::get('payments', [PaymentController::class, 'index'])->name('payments.index');
         Route::get('payments/{payment}', [PaymentController::class, 'show'])->name('payments.show');
@@ -82,6 +86,7 @@ Route::middleware(['auth', 'super.admin'])
 
         Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
         Route::get('invoices/{invoice}', [InvoiceController::class, 'show'])->name('invoices.show');
+        Route::get('invoices/{invoice}/print', [InvoiceController::class, 'print'])->name('invoices.print');
         Route::post('invoices/{invoice}/mark-paid', [InvoiceController::class, 'markPaid'])->name('invoices.mark-paid');
         Route::post('invoices/{invoice}/void', [InvoiceController::class, 'void'])->name('invoices.void');
 
@@ -94,10 +99,15 @@ Route::middleware(['auth', 'super.admin'])
         Route::get('support/{ticket}', [SupportController::class, 'show'])->name('support.show');
         Route::put('support/{ticket}', [SupportController::class, 'update'])->name('support.update');
 
+        Route::get('profile', [SuperAdminProfileController::class, 'edit'])->name('profile.edit');
+        Route::put('profile', [SuperAdminProfileController::class, 'update'])->name('profile.update');
+
         Route::resource('domains', SuperAdminDomainController::class)->except(['edit']);
         Route::post('domains/{domain}/verify', [SuperAdminDomainController::class, 'verify'])->name('domains.verify');
         Route::post('domains/{domain}/tenants', [SuperAdminDomainController::class, 'attachTenant'])->name('domains.attach-tenant');
         Route::delete('domains/{domain}/tenants/{tenant}', [SuperAdminDomainController::class, 'detachTenant'])->name('domains.detach-tenant');
+        Route::post('domains/{domain}/companies', [SuperAdminDomainController::class, 'attachCompany'])->name('domains.attach-company');
+        Route::delete('domains/{domain}/companies/{company}', [SuperAdminDomainController::class, 'detachCompany'])->name('domains.detach-company');
     });
 
 Route::middleware(['auth', 'tenant.user', 'company.context'])
@@ -112,19 +122,23 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
         Route::delete('/companies/{company}', [CompanyManagementController::class, 'destroy'])->name('companies.destroy');
         Route::post('/companies/{company}/switch', [CompanyManagementController::class, 'switchCompany'])->name('companies.switch');
 
-        Route::get('/dashboard', [CompanyDashboardController::class, 'index'])
-            ->name('dashboard');
-
-        Route::get('/settings', [CompanySettingsController::class, 'index'])->name('settings.index');
-        Route::put('/settings', [CompanySettingsController::class, 'update'])->name('settings.update');
-
-        Route::get('/billing', [CompanyBillingController::class, 'index'])->name('billing.index');
-        Route::post('/billing/subscribe', [CompanyBillingController::class, 'subscribe'])->name('billing.subscribe');
-        Route::post('/billing/payments', [CompanyBillingController::class, 'storePayment'])->name('billing.payments.store');
-        Route::get('/billing/invoices/{invoice}', [CompanyBillingController::class, 'showInvoice'])->name('billing.invoices.show');
-        Route::get('/billing/payments/{payment}/receipt', [CompanyBillingController::class, 'showReceipt'])->name('billing.payments.receipt');
+        Route::get('/support', [CompanySupportTicketController::class, 'index'])->name('support.index');
+        Route::post('/support', [CompanySupportTicketController::class, 'store'])->name('support.store');
+        Route::get('/support/{ticket}', [CompanySupportTicketController::class, 'show'])->name('support.show');
 
         Route::middleware('subscription.active')->group(function () {
+            Route::get('/dashboard', [CompanyDashboardController::class, 'index'])
+                ->name('dashboard');
+
+            Route::get('/settings', [CompanySettingsController::class, 'index'])->name('settings.index');
+            Route::put('/settings', [CompanySettingsController::class, 'update'])->name('settings.update');
+
+            Route::get('/billing', [CompanyBillingController::class, 'index'])->name('billing.index');
+            Route::post('/billing/subscribe', [CompanyBillingController::class, 'subscribe'])->name('billing.subscribe');
+            Route::post('/billing/payments', [CompanyBillingController::class, 'storePayment'])->name('billing.payments.store');
+            Route::get('/billing/invoices/{invoice}', [CompanyBillingController::class, 'showInvoice'])->name('billing.invoices.show');
+            Route::get('/billing/payments/{payment}/receipt', [CompanyBillingController::class, 'showReceipt'])->name('billing.payments.receipt');
+
             Route::resource('users', CompanyUserController::class)->except(['show']);
             Route::resource('roles', CompanyRoleController::class)->only(['index', 'store', 'destroy']);
 
@@ -144,6 +158,7 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
                 Route::resource('categories', CompanyCategoryController::class)->only(['index', 'store', 'destroy']);
                 Route::resource('units', CompanyUnitController::class)->only(['index', 'store', 'destroy']);
                 Route::resource('products', CompanyProductController::class)->except(['show']);
+                Route::delete('products/{product}/images/{image}', [CompanyProductController::class, 'destroyImage'])->name('products.images.destroy');
                 Route::resource('materials', CompanyMaterialController::class)->except(['show']);
             });
 

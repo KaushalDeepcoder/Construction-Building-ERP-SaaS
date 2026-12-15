@@ -268,7 +268,7 @@ class SubscriptionService
         return $expiredCount;
     }
 
-    private function generateInvoice(
+    public function generateInvoice(
         Tenant $tenant,
         Subscription $subscription,
         SubscriptionPlan $plan,

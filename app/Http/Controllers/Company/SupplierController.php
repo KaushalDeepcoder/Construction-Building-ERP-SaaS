@@ -69,10 +69,14 @@ class SupplierController extends Controller
         return $request->validate([
             'code' => ['required', 'string', 'max:50', Rule::unique('suppliers', 'code')->where('tenant_id', $tenantId)->ignore($ignoreId)],
             'name' => ['required', 'string', 'max:191'],
+            'supplier_type' => ['nullable', 'string', 'max:100'],
             'email' => ['nullable', 'email', 'max:191'],
             'phone' => ['nullable', 'string', 'max:30'],
             'tax_number' => ['nullable', 'string', 'max:100'],
+            'gst_no' => ['nullable', 'string', 'max:100'],
+            'tin_number' => ['nullable', 'string', 'max:100'],
             'address' => ['nullable', 'string', 'max:1000'],
+            'description' => ['nullable', 'string', 'max:2000'],
             'opening_balance' => ['nullable', 'numeric'],
         ]);
     }

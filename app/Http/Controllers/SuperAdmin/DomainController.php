@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\SuperAdmin;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\Company;
 use App\Models\Domain;
 use App\Models\Tenant;
 use Illuminate\Http\RedirectResponse;
@@ -15,7 +17,7 @@ class DomainController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = Domain::query()->withCount('tenants');
+        $query = Domain::query()->withCount(['tenants', 'companies']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where('domain', 'like', "%{$search}%");
@@ -43,7 +45,7 @@ class DomainController extends Controller
         $validated = $request->validate([
             'domain' => ['required', 'string', 'max:191', 'unique:domains,domain'],
             'type' => ['required', Rule::in(['shared', 'custom'])],
-            'ssl_status' => ['required', Rule::in(['none', 'pending', 'active', 'failed'])],
+            'ssl_status' => ['nullable', Rule::in(['none', 'pending', 'active', 'failed'])],
             'status' => ['required', Rule::in(['pending', 'active', 'inactive', 'suspended'])],
             'tenant_ids' => ['nullable', 'array'],
             'tenant_ids.*' => ['exists:tenants,id'],
@@ -63,7 +65,7 @@ class DomainController extends Controller
                 'type' => $validated['type'],
                 'is_verified' => $isShared,
                 'verified_at' => $isShared ? now() : null,
-                'ssl_status' => $validated['ssl_status'],
+                'ssl_status' => $validated['ssl_status'] ?? 'none',
                 'status' => $validated['status'],
             ]);
 
@@ -82,19 +84,21 @@ class DomainController extends Controller
 
     public function show(Domain $domain): View
     {
-        $domain->load('tenants');
+        $domain->load(['tenants', 'companies.tenant']);
         $availableTenants = Tenant::query()->orderBy('name')->get();
+        $availableCompanies = Company::withoutTenantScope()->with('tenant')->orderBy('name')->get();
 
-        return view('admin.domains.show', compact('domain', 'availableTenants'));
+        return view('admin.domains.show', compact('domain', 'availableTenants', 'availableCompanies'));
     }
 
     public function update(Request $request, Domain $domain): RedirectResponse
     {
         $validated = $request->validate([
             'type' => ['required', Rule::in(['shared', 'custom'])],
-            'ssl_status' => ['required', Rule::in(['none', 'pending', 'active', 'failed'])],
+            'ssl_status' => ['nullable', Rule::in(['none', 'pending', 'active', 'failed'])],
             'status' => ['required', Rule::in(['pending', 'active', 'inactive', 'suspended'])],
         ]);
+        $validated['ssl_status'] = $validated['ssl_status'] ?? $domain->ssl_status ?? 'none';
 
         if ($validated['type'] === 'custom' && $validated['status'] === 'active' && ! $domain->is_verified) {
             return back()->withErrors([
@@ -151,8 +155,50 @@ class DomainController extends Controller
         return back()->with('status', 'Company removed from domain.');
     }
 
+    public function attachCompany(Request $request, Domain $domain): RedirectResponse
+    {
+        $validated = $request->validate([
+            'company_id' => ['required', 'exists:companies,id'],
+            'is_primary' => ['nullable', 'boolean'],
+        ]);
+
+        $company = Company::withoutTenantScope()->findOrFail($validated['company_id']);
+
+        $domain->companies()->syncWithoutDetaching([
+            $company->id => [
+                'is_primary' => $request->boolean('is_primary'),
+                'status' => 'active',
+            ],
+        ]);
+
+        AuditLog::create([
+            'tenant_id' => $company->tenant_id,
+            'user_id' => $request->user()?->id,
+            'event' => 'domain.company_attached',
+            'auditable_type' => Domain::class,
+            'auditable_id' => $domain->id,
+            'new_values' => ['company_id' => $company->id],
+            'ip_address' => $request->ip(),
+        ]);
+
+        return back()->with('status', 'Operating company attached to domain.');
+    }
+
+    public function detachCompany(Domain $domain, Company $company): RedirectResponse
+    {
+        $domain->companies()->detach($company->id);
+
+        return back()->with('status', 'Operating company detached from domain.');
+    }
+
     public function destroy(Domain $domain): RedirectResponse
     {
+        if ($domain->tenants()->exists() || $domain->companies()->exists()) {
+            return back()->withErrors([
+                'domain' => 'Cannot delete domain while companies are assigned to it. Please remove assigned companies first.',
+            ]);
+        }
+
         $domain->delete();
 
         return redirect()->route('admin.domains.index')->with('status', 'Domain deleted.');

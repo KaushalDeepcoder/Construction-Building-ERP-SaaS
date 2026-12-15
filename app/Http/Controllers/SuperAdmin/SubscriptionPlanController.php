@@ -59,7 +59,7 @@ class SubscriptionPlanController extends Controller
                 'features' => $this->parseFeatures($request->input('features_text')),
                 'is_active' => $request->boolean('is_active', true),
                 'is_featured' => $request->boolean('is_featured', false),
-                'display_order' => $validated['display_order'],
+                'display_order' => (int) ($validated['display_order'] ?? 0),
             ]);
 
             $this->syncPlanModulesAndLimits($plan, $validated);
@@ -89,10 +89,10 @@ class SubscriptionPlanController extends Controller
                 'yearly_price' => $validated['yearly_price'],
                 'currency' => strtoupper($validated['currency']),
                 'trial_days' => $validated['trial_days'],
-                'features' => $this->parseFeatures($request->input('features_text')),
+                'features' => $request->has('features_text') ? $this->parseFeatures($request->input('features_text')) : $plan->features,
                 'is_active' => $request->boolean('is_active'),
-                'is_featured' => $request->boolean('is_featured'),
-                'display_order' => $validated['display_order'],
+                'is_featured' => $request->has('is_featured') ? $request->boolean('is_featured') : $plan->is_featured,
+                'display_order' => (int) ($validated['display_order'] ?? $plan->display_order ?? 0),
             ]);
 
             $this->syncPlanModulesAndLimits($plan, $validated);
@@ -137,10 +137,10 @@ class SubscriptionPlanController extends Controller
             'yearly_price' => ['required', 'numeric', 'min:0'],
             'currency' => ['required', 'string', 'size:3'],
             'trial_days' => ['required', 'integer', 'min:0', 'max:365'],
-            'display_order' => ['required', 'integer', 'min:0'],
+            'display_order' => ['nullable', 'integer', 'min:0'],
             'max_users' => ['required', 'integer', 'min:-1'],
             'max_sites' => ['required', 'integer', 'min:-1'],
-            'storage_mb' => ['required', 'integer', 'min:-1'],
+            'storage_mb' => ['nullable', 'integer', 'min:-1'],
             'modules' => ['nullable', 'array'],
             'modules.*' => ['string', 'max:100'],
         ]);
@@ -154,7 +154,7 @@ class SubscriptionPlanController extends Controller
         $limits = [
             'max_users' => (int) $validated['max_users'],
             'max_sites' => (int) $validated['max_sites'],
-            'storage_mb' => (int) $validated['storage_mb'],
+            'storage_mb' => (int) ($validated['storage_mb'] ?? -1),
         ];
 
         foreach ($limits as $key => $value) {
@@ -164,15 +164,17 @@ class SubscriptionPlanController extends Controller
             );
         }
 
-        $selectedModules = $validated['modules'] ?? [];
-        $plan->modules()->delete();
+        if (array_key_exists('modules', $validated) || $plan->modules()->count() === 0) {
+            $selectedModules = $validated['modules'] ?? array_keys(config('saas.modules', []));
+            $plan->modules()->delete();
 
-        foreach ($selectedModules as $moduleKey) {
-            PlanModule::create([
-                'plan_id' => $plan->id,
-                'module_key' => $moduleKey,
-                'is_enabled' => true,
-            ]);
+            foreach ($selectedModules as $moduleKey) {
+                PlanModule::create([
+                    'plan_id' => $plan->id,
+                    'module_key' => $moduleKey,
+                    'is_enabled' => true,
+                ]);
+            }
         }
     }
 

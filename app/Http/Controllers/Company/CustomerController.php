@@ -73,6 +73,7 @@ class CustomerController extends Controller
             'phone' => ['nullable', 'string', 'max:30'],
             'tax_number' => ['nullable', 'string', 'max:100'],
             'address' => ['nullable', 'string', 'max:1000'],
+            'notes' => ['nullable', 'string', 'max:2000'],
             'opening_balance' => ['nullable', 'numeric'],
         ]);
     }
