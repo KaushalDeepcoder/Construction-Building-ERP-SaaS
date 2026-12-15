@@ -106,7 +106,7 @@
                 <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 p-4 text-center hover:border-brand-500 dark:border-gray-700">
                     <span class="text-sm font-medium text-brand-500">Upload Images</span>
                     <span class="mt-1 text-xs text-gray-400">PNG, JPG up to 2MB (multiple)</span>
-                    <input type="file" name="images[]" accept="image/*" multiple class="hidden" onchange="previewProductImages(this)" />
+                    <input type="file" name="images[]" accept="image/*" multiple class="hidden" data-image-preview="#product-images-preview" data-preview-mode="multiple" />
                 </label>
                 <div id="product-images-preview" class="mt-3 flex flex-wrap gap-2"></div>
                 @if ($product->images->isNotEmpty())
@@ -148,21 +148,4 @@
         <div class="flex justify-end"><button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">Update</button></div>
     </form>
 </div>
-
-<script>
-function previewProductImages(input) {
-    const wrap = document.getElementById('product-images-preview');
-    wrap.innerHTML = '';
-    Array.from(input.files || []).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = e => {
-            const img = document.createElement('img');
-            img.src = e.target.result;
-            img.className = 'h-16 w-16 rounded-lg border object-cover';
-            wrap.appendChild(img);
-        };
-        reader.readAsDataURL(file);
-    });
-}
-</script>
 @endsection

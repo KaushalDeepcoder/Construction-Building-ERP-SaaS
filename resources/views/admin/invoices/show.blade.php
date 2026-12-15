@@ -25,7 +25,7 @@
         @if ($invoice->status !== 'paid' && $invoice->status !== 'void')
             <div class="pt-4 flex gap-3">
                 <form method="POST" action="{{ route('admin.invoices.mark-paid', $invoice) }}">@csrf<button type="submit" class="rounded-lg bg-success-600 px-4 py-2 font-medium text-white">Mark Paid</button></form>
-                <form method="POST" action="{{ route('admin.invoices.void', $invoice) }}" onsubmit="return confirm('Void this invoice?')">@csrf<button type="submit" class="rounded-lg bg-gray-600 px-4 py-2 font-medium text-white">Void</button></form>
+                <form method="POST" action="{{ route('admin.invoices.void', $invoice) }}" data-confirm="Void this invoice?">@csrf<button type="submit" class="rounded-lg bg-gray-600 px-4 py-2 font-medium text-white">Void</button></form>
             </div>
         @endif
     </div>

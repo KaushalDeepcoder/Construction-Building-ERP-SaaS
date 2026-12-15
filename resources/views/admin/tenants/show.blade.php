@@ -20,7 +20,7 @@
                 <form method="POST" action="{{ route('admin.tenants.status', $tenant) }}">@csrf @method('PATCH')<input type="hidden" name="status" value="active" /><button type="submit" class="rounded-lg bg-success-600 px-4 py-2 text-sm font-medium text-white">Activate</button></form>
             @endif
             @if ($tenant->status !== 'suspended')
-                <form method="POST" action="{{ route('admin.tenants.status', $tenant) }}" onsubmit="return confirm('Suspend this company?')">@csrf @method('PATCH')<input type="hidden" name="status" value="suspended" /><button type="submit" class="rounded-lg bg-warning-600 px-4 py-2 text-sm font-medium text-white">Suspend</button></form>
+                <form method="POST" action="{{ route('admin.tenants.status', $tenant) }}" data-confirm="Suspend this company?">@csrf @method('PATCH')<input type="hidden" name="status" value="suspended" /><button type="submit" class="rounded-lg bg-warning-600 px-4 py-2 text-sm font-medium text-white">Suspend</button></form>
             @endif
         </div>
     </div>

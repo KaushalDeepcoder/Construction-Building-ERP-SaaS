@@ -62,6 +62,15 @@ class Phase2AuthAndRbacTest extends TestCase
             'status' => 'active',
         ]);
 
+        \App\Models\Subscription::create([
+            'tenant_id' => $tenant->id,
+            'plan_id' => \App\Models\SubscriptionPlan::create(['name' => 'Skyline Plan', 'slug' => 'skyline-plan', 'monthly_price' => 49, 'yearly_price' => 490, 'currency' => 'USD', 'is_active' => true])->id,
+            'status' => 'active',
+            'billing_cycle' => 'monthly',
+            'starts_at' => now(),
+            'ends_at' => now()->addMonth(),
+        ]);
+
         $companyUser = User::factory()->create([
             'tenant_id' => $tenant->id,
             'is_super_admin' => false,

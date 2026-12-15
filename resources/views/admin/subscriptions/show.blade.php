@@ -17,7 +17,7 @@
                 </select>
                 <button type="submit" class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white">Update Status</button>
             </form>
-            <form method="POST" action="{{ route('admin.subscriptions.renew', $subscription) }}" onsubmit="return confirm('Renew this subscription?')">
+            <form method="POST" action="{{ route('admin.subscriptions.renew', $subscription) }}" data-confirm="Renew this subscription?">
                 @csrf
                 <button type="submit" class="h-10 rounded-lg bg-success-600 px-4 text-sm font-medium text-white">Renew</button>
             </form>

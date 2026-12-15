@@ -3,75 +3,202 @@
 namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
-use App\Models\Permission;
+use App\Http\Requests\Company\StoreRoleRequest;
+use App\Http\Requests\Company\SyncRolePermissionsRequest;
+use App\Http\Requests\Company\UpdateRoleRequest;
 use App\Models\Role;
+use App\Models\User;
+use App\Services\Authorization\PermissionCatalogService;
+use App\Services\Authorization\RoleService;
+use App\Services\CompanyContext;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 class RoleController extends Controller
 {
-    public function index(TenantContext $context): View
+    public function __construct(
+        private readonly RoleService $roleService,
+        private readonly PermissionCatalogService $catalogService,
+    ) {
+    }
+
+    public function index(Request $request, CompanyContext $companyContext): View
     {
-        $roles = Role::query()
-            ->where('tenant_id', $context->getTenantId())
-            ->withCount(['permissions', 'users'])
+        Gate::authorize('viewAny', Role::class);
+
+        $company = $companyContext->getCompany();
+        $query = Role::query()
+            ->forCompany($company->id)
+            ->withCount([
+                'permissions',
+                'users' => fn ($q) => $q->where('user_roles.company_id', $company->id),
+            ]);
+
+        if ($search = trim((string) $request->input('search'))) {
+            $query->where(function ($q) use ($search): void {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%");
+            });
+        }
+
+        if ($status = $request->input('status')) {
+            $query->where('status', $status);
+        }
+
+        $roles = $query->orderByDesc('is_system')->orderBy('name')->paginate(15)->withQueryString();
+
+        return view('company.roles.index', compact('roles', 'company'));
+    }
+
+    public function create(CompanyContext $companyContext, TenantContext $tenantContext): View
+    {
+        Gate::authorize('create', Role::class);
+
+        $company = $companyContext->getCompany();
+        $groupedPermissions = $this->catalogService->groupedPermissions($this->subscribedModules($tenantContext));
+
+        return view('company.roles.create', compact('company', 'groupedPermissions'));
+    }
+
+    public function store(StoreRoleRequest $request, CompanyContext $companyContext): RedirectResponse
+    {
+        $company = $companyContext->getCompany();
+        $validated = $request->validated();
+
+        $role = $this->roleService->createRole($company, $request->user(), [
+            'name' => $validated['name'],
+            'description' => $validated['description'] ?? null,
+            'status' => $validated['status'] ?? 'active',
+            'permission_ids' => $validated['permissions'] ?? [],
+        ]);
+
+        return redirect()
+            ->route('company.roles.show', $role)
+            ->with('status', 'Role created successfully.');
+    }
+
+    public function show(Role $role, CompanyContext $companyContext, TenantContext $tenantContext): View
+    {
+        Gate::authorize('view', $role);
+
+        $company = $companyContext->getCompany();
+        $role->load('permissions');
+        $groupedPermissions = $this->catalogService->groupedPermissions($this->subscribedModules($tenantContext));
+
+        $companyUsers = User::query()
+            ->where('is_super_admin', false)
+            ->whereHas('companies', fn ($q) => $q->where('companies.id', $company->id)->where('company_user.status', 'active'))
             ->orderBy('name')
             ->get();
 
-        $permissions = Permission::query()->where('scope', 'tenant')->orderBy('module')->orderBy('action')->get();
+        $assignedUserIds = $role->users()
+            ->wherePivot('company_id', $company->id)
+            ->pluck('users.id')
+            ->all();
 
-        return view('company.roles.index', compact('roles', 'permissions'));
+        return view('company.roles.show', compact('role', 'company', 'groupedPermissions', 'companyUsers', 'assignedUserIds'));
     }
 
-    public function store(Request $request, TenantContext $context): RedirectResponse
+    public function edit(Role $role, CompanyContext $companyContext, TenantContext $tenantContext): View
     {
-        $tenantId = $context->getTenantId();
+        Gate::authorize('update', $role);
+
+        $company = $companyContext->getCompany();
+        $role->load('permissions');
+        $groupedPermissions = $this->catalogService->groupedPermissions($this->subscribedModules($tenantContext));
+
+        return view('company.roles.edit', compact('role', 'company', 'groupedPermissions'));
+    }
+
+    public function update(UpdateRoleRequest $request, Role $role, CompanyContext $companyContext): RedirectResponse
+    {
+        $company = $companyContext->getCompany();
+        $validated = $request->validated();
+
+        $this->roleService->updateRole($role, $company, $request->user(), [
+            'name' => $validated['name'],
+            'description' => $validated['description'] ?? null,
+            'status' => $validated['status'] ?? null,
+            'permission_ids' => $validated['permissions'] ?? null,
+        ]);
+
+        return redirect()
+            ->route('company.roles.show', $role)
+            ->with('status', 'Role updated successfully.');
+    }
+
+    public function permissions(Role $role, CompanyContext $companyContext, TenantContext $tenantContext): View
+    {
+        Gate::authorize('assignPermissions', $role);
+
+        $company = $companyContext->getCompany();
+        $role->load('permissions');
+        $groupedPermissions = $this->catalogService->groupedPermissions($this->subscribedModules($tenantContext));
+
+        return view('company.roles.permissions', compact('role', 'company', 'groupedPermissions'));
+    }
+
+    public function syncPermissions(SyncRolePermissionsRequest $request, Role $role, CompanyContext $companyContext): RedirectResponse
+    {
+        $company = $companyContext->getCompany();
+        $this->roleService->syncPermissions($role, $company, $request->user(), $request->validated()['permissions'] ?? []);
+
+        return redirect()
+            ->route('company.roles.permissions', $role)
+            ->with('status', 'Role permissions updated and applied immediately.');
+    }
+
+    public function syncUsers(Request $request, Role $role, CompanyContext $companyContext): RedirectResponse
+    {
+        Gate::authorize('update', $role);
+
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:255'],
-            'permissions' => ['nullable', 'array'],
-            'permissions.*' => ['exists:permissions,id'],
+            'user_ids' => ['nullable', 'array'],
+            'user_ids.*' => ['integer', 'exists:users,id'],
         ]);
 
-        $slug = Str::slug($validated['name']);
-        $request->merge(['slug' => $slug]);
-        $request->validate([
-            'slug' => [Rule::unique('roles', 'slug')->where('tenant_id', $tenantId)],
-        ]);
+        $this->roleService->syncUsers($role, $companyContext->getCompany(), $request->user(), $validated['user_ids'] ?? []);
 
-        DB::transaction(function () use ($tenantId, $validated, $slug): void {
-            $role = Role::create([
-                'tenant_id' => $tenantId,
-                'name' => $validated['name'],
-                'slug' => $slug,
-                'description' => $validated['description'] ?? null,
-                'is_system' => false,
-            ]);
-
-            if (! empty($validated['permissions'])) {
-                $syncData = collect($validated['permissions'])->mapWithKeys(fn ($id) => [$id => ['created_at' => now()]])->all();
-                $role->permissions()->sync($syncData);
-            }
-        });
-
-        return back()->with('status', 'Role created successfully.');
+        return back()->with('status', 'Role users updated successfully.');
     }
 
-    public function destroy(Role $role, TenantContext $context): RedirectResponse
+    public function duplicate(Request $request, Role $role, CompanyContext $companyContext): RedirectResponse
     {
-        abort_if($role->tenant_id !== $context->getTenantId(), 404);
+        Gate::authorize('create', Role::class);
+        Gate::authorize('view', $role);
 
-        if ($role->is_system) {
-            return back()->withErrors(['role' => 'System roles cannot be deleted.']);
-        }
+        $copy = $this->roleService->duplicateRole($role, $companyContext->getCompany(), $request->user());
 
-        $role->delete();
+        return redirect()
+            ->route('company.roles.edit', $copy)
+            ->with('status', 'Role duplicated successfully.');
+    }
 
-        return back()->with('status', 'Role deleted.');
+    public function toggleStatus(Request $request, Role $role, CompanyContext $companyContext): RedirectResponse
+    {
+        Gate::authorize('update', $role);
+
+        $this->roleService->toggleStatus($role, $companyContext->getCompany(), $request->user());
+
+        return back()->with('status', 'Role status updated.');
+    }
+
+    public function destroy(Role $role, CompanyContext $companyContext): RedirectResponse
+    {
+        Gate::authorize('delete', $role);
+
+        $this->roleService->deleteRole($role, $companyContext->getCompany());
+
+        return redirect()
+            ->route('company.roles.index')
+            ->with('status', 'Role deleted successfully.');
+    }
+
+    private function subscribedModules(TenantContext $tenantContext): ?\Illuminate\Support\Collection
+    {
+        return null;
     }
 }

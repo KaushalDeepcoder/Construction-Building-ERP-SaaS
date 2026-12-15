@@ -106,7 +106,21 @@ class User extends Authenticatable
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'user_roles')
-            ->withPivot(['tenant_id', 'created_at']);
+            ->withPivot(['tenant_id', 'company_id', 'created_at']);
+    }
+
+    public function assignedSites(): BelongsToMany
+    {
+        return $this->belongsToMany(Site::class, 'site_user')
+            ->withPivot(['tenant_id', 'company_id'])
+            ->withTimestamps();
+    }
+
+    public function assignedWarehouses(): BelongsToMany
+    {
+        return $this->belongsToMany(Warehouse::class, 'warehouse_user')
+            ->withPivot(['tenant_id', 'company_id'])
+            ->withTimestamps();
     }
 
     public function isSuperAdmin(): bool
@@ -119,19 +133,31 @@ class User extends Authenticatable
         return $this->status === 'active';
     }
 
-    public function hasRole(string $slug): bool
+    public function hasRole(string|array $slug, ?Company $company = null): bool
     {
-        return $this->roles()->where('slug', $slug)->exists();
+        return app(\App\Services\Authorization\PermissionService::class)->hasRole($this, $slug, $company);
     }
 
-    public function hasPermission(string $permissionSlug): bool
+    public function hasPermission(string $permissionSlug, ?Company $company = null): bool
     {
         if ($this->isSuperAdmin()) {
             return true;
         }
 
-        return $this->roles()
-            ->whereHas('permissions', fn ($query) => $query->where('slug', $permissionSlug))
-            ->exists();
+        return app(\App\Services\Authorization\PermissionService::class)->hasPermission($this, $permissionSlug, $company);
+    }
+
+    public function hasAnyPermission(array $permissionSlugs, ?Company $company = null): bool
+    {
+        if ($this->isSuperAdmin()) {
+            return true;
+        }
+
+        return app(\App\Services\Authorization\PermissionService::class)->hasAnyPermission($this, $permissionSlugs, $company);
+    }
+
+    public function effectivePermissions(?Company $company = null): \Illuminate\Support\Collection
+    {
+        return app(\App\Services\Authorization\PermissionService::class)->getEffectivePermissions($this, $company);
     }
 }

@@ -79,12 +79,23 @@ class CompanyManagementController extends Controller
             'is_default' => false,
         ]);
 
-        // Attach creator to the new company
+        $adminRole = app(\App\Services\Authorization\RoleService::class)->seedDefaultCompanyRoles($company, $request->user()?->id);
+
+        // Attach creator to the new company with Company Admin role
         $request->user()->companies()->syncWithoutDetaching([
             $company->id => [
                 'tenant_id' => $tenant->id,
+                'role_id' => $adminRole->id,
                 'status' => 'active',
                 'is_default' => false,
+            ],
+        ]);
+
+        $request->user()->roles()->syncWithoutDetaching([
+            $adminRole->id => [
+                'tenant_id' => $tenant->id,
+                'company_id' => $company->id,
+                'created_at' => now(),
             ],
         ]);
 

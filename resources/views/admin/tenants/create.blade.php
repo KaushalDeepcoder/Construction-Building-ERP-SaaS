@@ -16,7 +16,7 @@
             </div>
             <div class="flex-1">
                 <label class="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300">Company Logo (JPG, PNG, WEBP, max 2MB)</label>
-                <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" onchange="previewTenantLogo(this)" class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand-600" />
+                <input type="file" name="logo" accept="image/jpeg,image/png,image/webp" data-image-preview="#tenant-logo-preview" class="block w-full text-sm text-gray-500 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-brand-600" />
                 @error('logo')<p class="mt-1 text-xs text-error-500">{{ $message }}</p>@enderror
             </div>
         </div>
@@ -78,19 +78,4 @@
         </div>
     </form>
 </div>
-<script>
-function previewTenantLogo(input) {
-    const img = document.getElementById('tenant-logo-preview');
-    const ph = document.getElementById('tenant-logo-placeholder');
-    if (input.files && input.files[0]) {
-        const reader = new FileReader();
-        reader.onload = e => {
-            img.src = e.target.result;
-            img.classList.remove('hidden');
-            ph.classList.add('hidden');
-        };
-        reader.readAsDataURL(input.files[0]);
-    }
-}
-</script>
 @endsection

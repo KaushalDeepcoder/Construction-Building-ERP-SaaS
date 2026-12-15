@@ -4,11 +4,18 @@ import flatpickr from "flatpickr";
 import "flatpickr/dist/flatpickr.min.css";
 import "./bootstrap";
 import initCharts from "./components/chart";
+import { initConfirmations } from "./components/confirmation";
+import { initImagePreviews } from "./components/image-preview";
+import { registerLayoutStores } from "./components/store-init";
+import { initProductMaterialRows } from "./modules/products/form";
+import { initPermissionMatrix } from "./modules/roles/permissions";
 import registerUi from "./ui";
 
 window.Alpine = Alpine;
 window.createPopper = createPopper;
 window.flatpickr = flatpickr;
+
+registerLayoutStores(Alpine);
 
 // Register Alpine.js components before initializing
 Alpine.data("dropdown", () => ({
@@ -82,6 +89,10 @@ Alpine.start();
 
 // Initialize components on DOM ready
 document.addEventListener("DOMContentLoaded", () => {
+    initImagePreviews();
+    initConfirmations();
+    initPermissionMatrix();
+    initProductMaterialRows();
     // Map imports
     if (document.querySelector("#mapOne")) {
         import("./components/maps/world-map").then((module) => module.initMap());

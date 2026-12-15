@@ -104,7 +104,7 @@
                 <label class="flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-gray-300 p-4 text-center hover:border-brand-500 dark:border-gray-700">
                     <span class="text-sm font-medium text-brand-500">Upload Images</span>
                     <span class="mt-1 text-xs text-gray-400">PNG, JPG up to 2MB (multiple)</span>
-                    <input type="file" name="images[]" accept="image/*" multiple class="hidden" onchange="previewProductImages(this)" />
+                    <input type="file" name="images[]" accept="image/*" multiple class="hidden" data-image-preview="#product-images-preview" data-preview-mode="multiple" />
                 </label>
                 <div id="product-images-preview" class="mt-3 flex flex-wrap gap-2"></div>
             </div>
@@ -115,7 +115,7 @@
         <div class="rounded-xl border border-gray-200 p-4 dark:border-gray-800">
             <div class="mb-3 flex items-center justify-between">
                 <h2 class="text-sm font-semibold">Connected Materials (BOM)</h2>
-                <button type="button" onclick="addMaterialRow()" class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium hover:bg-gray-50 dark:border-gray-700">+ Add Material</button>
+                <button type="button" data-add-material-row class="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium hover:bg-gray-50 dark:border-gray-700">+ Add Material</button>
             </div>
             <div id="bom-materials-list" class="space-y-2">
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -161,33 +161,4 @@
         <div class="flex justify-end"><button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white">{{ $isMat ? 'Create Material' : 'Create Product' }}</button></div>
     </form>
 </div>
-
-<script>
-function previewProductImages(input) {
-    const wrap = document.getElementById('product-images-preview');
-    wrap.innerHTML = '';
-    Array.from(input.files || []).forEach(file => {
-        const reader = new FileReader();
-        reader.onload = e => {
-            const img = document.createElement('img');
-            img.src = e.target.result;
-            img.className = 'h-16 w-16 rounded-lg border object-cover';
-            wrap.appendChild(img);
-        };
-        reader.readAsDataURL(file);
-    });
-}
-let bomIdx = 1;
-function addMaterialRow() {
-    const list = document.getElementById('bom-materials-list');
-    if (!list) return;
-    const first = list.firstElementChild.cloneNode(true);
-    first.querySelectorAll('select, input').forEach(el => {
-        el.name = el.name.replace(/\[\d+\]/, `[${bomIdx}]`);
-        el.value = '';
-    });
-    bomIdx++;
-    list.appendChild(first);
-}
-</script>
 @endsection

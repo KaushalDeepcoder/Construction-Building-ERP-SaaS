@@ -23,64 +23,96 @@ class MenuHelper
             ];
         }
 
-        return [
-            ['icon' => 'dashboard', 'name' => 'Dashboard', 'path' => '/app/dashboard'],
-            ['icon' => 'task', 'name' => 'Sites / Projects', 'path' => '/app/sites'],
-            ['icon' => 'user-profile', 'name' => 'Customers', 'path' => '/app/customers'],
-            ['icon' => 'user-profile', 'name' => 'Suppliers', 'path' => '/app/suppliers'],
+        $items = [
+            ['icon' => 'dashboard', 'name' => 'Dashboard', 'path' => '/app/dashboard', 'permission' => 'dashboard.view'],
+            ['icon' => 'task', 'name' => 'Sites / Projects', 'path' => '/app/sites', 'permission' => 'sites.view', 'module' => 'sites'],
+            ['icon' => 'user-profile', 'name' => 'Customers', 'path' => '/app/customers', 'permission' => 'customers.view', 'module' => 'customers'],
+            ['icon' => 'user-profile', 'name' => 'Suppliers', 'path' => '/app/suppliers', 'permission' => 'suppliers.view', 'module' => 'suppliers'],
             [
                 'icon' => 'tables',
                 'name' => 'Catalog & Stock',
                 'subItems' => [
-                    ['name' => 'Products', 'path' => '/app/products'],
-                    ['name' => 'Materials', 'path' => '/app/materials'],
-                    ['name' => 'Categories', 'path' => '/app/categories'],
-                    ['name' => 'Units', 'path' => '/app/units'],
-                    ['name' => 'Warehouses', 'path' => '/app/warehouses'],
-                    ['name' => 'Inventory', 'path' => '/app/inventory'],
-                    ['name' => 'Warehouse Transfers', 'path' => '/app/warehouse-transfers'],
+                    ['name' => 'Products', 'path' => '/app/products', 'permission' => 'products.view', 'module' => 'products'],
+                    ['name' => 'Materials', 'path' => '/app/materials', 'permission' => 'materials.view', 'module' => 'products'],
+                    ['name' => 'Categories', 'path' => '/app/categories', 'permission' => 'categories.view', 'module' => 'products'],
+                    ['name' => 'Units', 'path' => '/app/units', 'permission' => 'units.view', 'module' => 'products'],
+                    ['name' => 'Warehouses', 'path' => '/app/warehouses', 'permission' => 'warehouses.view', 'module' => 'warehouses'],
+                    ['name' => 'Inventory', 'path' => '/app/inventory', 'permission' => 'inventory.view', 'module' => 'inventory'],
+                    ['name' => 'Warehouse Transfers', 'path' => '/app/warehouse-transfers', 'permission' => 'inventory.view', 'module' => 'inventory'],
                 ],
             ],
             [
                 'icon' => 'ecommerce',
                 'name' => 'Transactions',
                 'subItems' => [
-                    ['name' => 'Purchases', 'path' => '/app/purchases'],
-                    ['name' => 'Purchase Returns', 'path' => '/app/purchase-returns'],
-                    ['name' => 'Orders', 'path' => '/app/orders'],
-                    ['name' => 'LPOs', 'path' => '/app/lpos'],
-                    ['name' => 'Invoices', 'path' => '/app/invoices'],
-                    ['name' => 'Returns', 'path' => '/app/returns'],
-                    ['name' => 'Sales', 'path' => '/app/sales'],
-                    ['name' => 'Sales Returns', 'path' => '/app/sale-returns'],
-                    ['name' => 'Wastage', 'path' => '/app/wastage'],
-                    ['name' => 'Expenses', 'path' => '/app/expenses'],
+                    ['name' => 'Purchases', 'path' => '/app/purchases', 'permission' => 'purchases.view', 'module' => 'purchases'],
+                    ['name' => 'Purchase Returns', 'path' => '/app/purchase-returns', 'permission' => 'purchases.view', 'module' => 'purchases'],
+                    ['name' => 'Orders', 'path' => '/app/orders', 'permission' => 'orders.view', 'module' => 'sales'],
+                    ['name' => 'LPOs', 'path' => '/app/lpos', 'permission' => 'orders.view', 'module' => 'sales'],
+                    ['name' => 'Invoices', 'path' => '/app/invoices', 'permission' => 'invoices.view', 'module' => 'sales'],
+                    ['name' => 'Returns', 'path' => '/app/returns', 'permission' => 'sales.view', 'module' => 'sales'],
+                    ['name' => 'Sales', 'path' => '/app/sales', 'permission' => 'sales.view', 'module' => 'sales'],
+                    ['name' => 'Sales Returns', 'path' => '/app/sale-returns', 'permission' => 'sales.view', 'module' => 'sales'],
+                    ['name' => 'Wastage', 'path' => '/app/wastage', 'permission' => 'wastage.view', 'module' => 'wastage'],
+                    ['name' => 'Expenses', 'path' => '/app/expenses', 'permission' => 'expenses.view', 'module' => 'expenses'],
                 ],
             ],
             [
                 'icon' => 'charts',
                 'name' => 'Finance & Reports',
                 'subItems' => [
-                    ['name' => 'Accounts', 'path' => '/app/accounts'],
-                    ['name' => 'Bank Accounts', 'path' => '/app/bank-accounts'],
-                    ['name' => 'Payments', 'path' => '/app/payments'],
-                    ['name' => 'Customer Statements', 'path' => '/app/statements/customers'],
-                    ['name' => 'Supplier Statements', 'path' => '/app/statements/suppliers'],
-                    ['name' => 'Site Budgets', 'path' => '/app/site-budgets'],
-                    ['name' => 'ERP Reports', 'path' => '/app/reports'],
+                    ['name' => 'Accounts', 'path' => '/app/accounts', 'permission' => 'accounts.view', 'module' => 'accounting'],
+                    ['name' => 'Bank Accounts', 'path' => '/app/bank-accounts', 'permission' => 'accounts.view', 'module' => 'accounting'],
+                    ['name' => 'Payments', 'path' => '/app/payments', 'permission' => 'payments.view', 'module' => 'payments'],
+                    ['name' => 'Customer Statements', 'path' => '/app/statements/customers', 'permission' => 'payments.view', 'module' => 'payments'],
+                    ['name' => 'Supplier Statements', 'path' => '/app/statements/suppliers', 'permission' => 'payments.view', 'module' => 'payments'],
+                    ['name' => 'Site Budgets', 'path' => '/app/site-budgets', 'permission' => 'site_budgets.view', 'module' => 'budgets'],
+                    ['name' => 'ERP Reports', 'path' => '/app/reports', 'permission' => 'reports.view', 'module' => 'reports'],
                 ],
             ],
             [
                 'icon' => 'forms',
                 'name' => 'Administration',
                 'subItems' => [
-                    ['name' => 'Users', 'path' => '/app/users'],
-                    ['name' => 'Roles', 'path' => '/app/roles'],
-                    ['name' => 'Company Settings', 'path' => '/app/settings'],
-                    ['name' => 'Support', 'path' => '/app/support'],
+                    ['name' => 'Users', 'path' => '/app/users', 'permission' => 'users.view'],
+                    ['name' => 'Roles & Permissions', 'path' => '/app/roles', 'permission' => 'roles.view'],
+                    ['name' => 'Company Settings', 'path' => '/app/settings', 'permission' => 'settings.view'],
+                    ['name' => 'Support', 'path' => '/app/support', 'permission' => 'support.view'],
                 ],
             ],
         ];
+
+        return self::filterCompanyNavItems($items, $user);
+    }
+
+    private static function filterCompanyNavItems(array $items, ?\App\Models\User $user): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        $isVisible = function (array $item) use ($user): bool {
+            if (! empty($item['permission']) && ! $user->hasPermission($item['permission'])) {
+                return false;
+            }
+
+            return true;
+        };
+
+        $filtered = [];
+        foreach ($items as $item) {
+            if (isset($item['subItems'])) {
+                $visibleSubs = array_values(array_filter($item['subItems'], $isVisible));
+                if (! empty($visibleSubs)) {
+                    $item['subItems'] = $visibleSubs;
+                    $filtered[] = $item;
+                }
+            } elseif ($isVisible($item)) {
+                $filtered[] = $item;
+            }
+        }
+
+        return $filtered;
     }
 
     public static function getOthersItems()

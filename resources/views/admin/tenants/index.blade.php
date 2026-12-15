@@ -63,7 +63,7 @@
                         <td class="px-5 py-3.5 text-right space-x-2">
                             <a href="{{ route('admin.tenants.show', $tenant) }}" class="text-xs font-medium text-brand-500 hover:underline">View</a>
                             <a href="{{ route('admin.tenants.edit', $tenant) }}" class="text-xs font-medium text-gray-600 hover:underline dark:text-gray-300">Edit</a>
-                            <form method="POST" action="{{ route('admin.tenants.destroy', $tenant) }}" class="inline" onsubmit="return confirm('Delete this company?')">@csrf @method('DELETE')<button type="submit" class="text-xs font-medium text-error-500 hover:underline">Delete</button></form>
+                            <form method="POST" action="{{ route('admin.tenants.destroy', $tenant) }}" class="inline" data-confirm="Delete this company?">@csrf @method('DELETE')<button type="submit" class="text-xs font-medium text-error-500 hover:underline">Delete</button></form>
                         </td>
                     </tr>
                 @empty

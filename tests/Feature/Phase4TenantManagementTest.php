@@ -59,6 +59,16 @@ class Phase4TenantManagementTest extends TestCase
     {
         Storage::fake('public');
 
+        $plan = \App\Models\SubscriptionPlan::create([
+            'name' => 'Vertex Plan',
+            'slug' => 'vertex-plan',
+            'monthly_price' => 49,
+            'yearly_price' => 490,
+            'trial_days' => 14,
+            'currency' => 'USD',
+            'is_active' => true,
+        ]);
+
         $tenant = app(TenantProvisioningService::class)->createTenant([
             'name' => 'Vertex Builders',
             'email' => 'info@vertex.test',
@@ -66,6 +76,8 @@ class Phase4TenantManagementTest extends TestCase
             'admin_name' => 'Vertex Admin',
             'admin_email' => 'admin@vertex.test',
             'admin_password' => 'Secret@123',
+            'plan_id' => $plan->id,
+            'billing_cycle' => 'trial',
         ]);
 
         $admin = $tenant->users()->firstOrFail();
@@ -87,7 +99,7 @@ class Phase4TenantManagementTest extends TestCase
             'currency' => 'INR',
             'timezone' => 'Asia/Kolkata',
             'date_format' => 'd/m/Y',
-        ])->assertRedirect();
+        ])->assertRedirect()->assertSessionHasNoErrors();
 
         $tenant->refresh();
         $this->assertSame('Vertex Builders Pvt Ltd', $tenant->name);

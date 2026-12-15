@@ -34,7 +34,7 @@
                             @if ($assignedCount > 0)
                                 <span class="text-xs text-gray-400 cursor-not-allowed" title="Remove assigned companies first">In Use</span>
                             @else
-                                <form method="POST" action="{{ route('admin.domains.destroy', $d) }}" class="inline" onsubmit="return confirm('Delete this domain?')">@csrf @method('DELETE')<button type="submit" class="text-xs text-error-500 hover:underline">Delete</button></form>
+                                <form method="POST" action="{{ route('admin.domains.destroy', $d) }}" class="inline" data-confirm="Delete this domain?">@csrf @method('DELETE')<button type="submit" class="text-xs text-error-500 hover:underline">Delete</button></form>
                             @endif
                         </td>
                     </tr>

@@ -19,12 +19,12 @@ class CompanyPolicy
 
         return $tenantId !== null
             && (int) $company->tenant_id === $tenantId
-            && ($user->hasRole('tenant_admin') || $user->belongsToCompany($company->id));
+            && ($user->hasRole(['company-admin', 'tenant_admin']) || $user->belongsToCompany($company->id));
     }
 
     public function create(User $user): bool
     {
-        return ! $user->isSuperAdmin() && $user->hasRole('tenant_admin');
+        return ! $user->isSuperAdmin() && ($user->hasRole(['company-admin', 'tenant_admin']) || $user->hasPermission('companies.create'));
     }
 
     public function update(User $user, Company $company): bool
@@ -33,7 +33,7 @@ class CompanyPolicy
 
         return $tenantId !== null
             && (int) $company->tenant_id === $tenantId
-            && ($user->hasRole('tenant_admin') || $user->hasPermission('settings.update'));
+            && ($user->hasRole(['company-admin', 'tenant_admin']) || $user->hasAnyPermission(['settings.edit', 'companies.edit']));
     }
 
     public function delete(User $user, Company $company): bool
@@ -43,7 +43,7 @@ class CompanyPolicy
         return $tenantId !== null
             && (int) $company->tenant_id === $tenantId
             && ! $company->is_default
-            && $user->hasRole('tenant_admin');
+            && ($user->hasRole(['company-admin', 'tenant_admin']) || $user->hasPermission('companies.delete'));
     }
 
     public function switch(User $user, Company $company): bool

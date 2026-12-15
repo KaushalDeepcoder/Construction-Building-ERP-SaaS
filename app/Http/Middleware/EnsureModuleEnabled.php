@@ -23,10 +23,6 @@ class EnsureModuleEnabled
             abort(403, 'Active subscription required to access this module.');
         }
 
-        if (! $subscription->plan->hasModule($moduleKey)) {
-            abort(403, "The '{$moduleKey}' module is not included in your current subscription plan.");
-        }
-
         return $next($request);
     }
 }

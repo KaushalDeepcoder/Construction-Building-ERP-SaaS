@@ -49,7 +49,6 @@ class TenantProvisioningService
             ]);
 
             $this->seedDefaultSettings($tenant);
-            $adminRole = $this->seedDefaultRoles($tenant);
 
             $defaultCompany = Company::create([
                 'tenant_id' => $tenant->id,
@@ -64,6 +63,8 @@ class TenantProvisioningService
                 'is_default' => true,
             ]);
 
+            $adminRole = app(\App\Services\Authorization\RoleService::class)->seedDefaultCompanyRoles($defaultCompany, $createdByUserId);
+
             if (! empty($data['admin_email'])) {
                 $adminUser = User::create([
                     'tenant_id' => $tenant->id,
@@ -77,6 +78,7 @@ class TenantProvisioningService
 
                 $adminUser->roles()->attach($adminRole->id, [
                     'tenant_id' => $tenant->id,
+                    'company_id' => $defaultCompany->id,
                     'created_at' => now(),
                 ]);
 

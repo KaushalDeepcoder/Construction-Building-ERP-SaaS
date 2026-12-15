@@ -15,7 +15,7 @@
 </head>
 <body>
     <div class="no-print" style="margin-bottom: 16px;">
-        <button onclick="window.print()" style="padding: 8px 16px; cursor: pointer;">Print / Save as PDF</button>
+        <button data-print style="padding: 8px 16px; cursor: pointer;">Print / Save as PDF</button>
     </div>
     <div class="header">
         <div>

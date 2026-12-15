@@ -23,8 +23,9 @@
 
         @php
             $isSa = auth()->user()?->isSuperAdmin();
-            $profileUrl = $isSa ? route('admin.profile.edit') : route('company.settings.index');
+            $profileUrl = $isSa ? route('admin.profile.edit') : route('company.profile.edit');
             $settingsUrl = $isSa ? route('admin.settings.index') : route('company.settings.index');
+            $canViewSettings = $isSa || (auth()->user()?->hasPermission('settings.view') ?? false);
             $supportUrl = $isSa ? route('admin.support.index') : route('company.support.index');
         @endphp
 
@@ -33,10 +34,12 @@
             {{ __('userDropdown.editProfile') }}
         </x-ui.dropdown-menu.item>
 
-        <x-ui.dropdown-menu.item to="{{ $settingsUrl }}">
-            <x-svg.gear class="size-6" />
-            {{ __('userDropdown.accountSettings') }}
-        </x-ui.dropdown-menu.item>
+        @if ($canViewSettings)
+            <x-ui.dropdown-menu.item to="{{ $settingsUrl }}">
+                <x-svg.gear class="size-6" />
+                {{ __('userDropdown.accountSettings') }}
+            </x-ui.dropdown-menu.item>
+        @endif
 
         @if (auth()->user() && ! $isSa && auth()->user()->activeTenants()->count() > 1)
             <x-ui.dropdown-menu.item to="{{ route('company.select') }}">

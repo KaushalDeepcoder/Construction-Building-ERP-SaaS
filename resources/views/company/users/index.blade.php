@@ -2,46 +2,90 @@
 
 @section('content')
 <div class="space-y-6">
-    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <h1 class="text-2xl font-bold text-gray-800 dark:text-white/90">Company Users</h1>
-        <a href="{{ route('company.users.create') }}" class="inline-flex items-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600">+ Add User</a>
-    </div>
+    <x-erp.page-header
+        title="Company Users"
+        subtitle="Manage users, multi-role assignments, and site/store access for {{ $company->name }}."
+    >
+        <x-slot:actions>
+            @if (auth()->user()?->hasPermission('users.create'))
+                <a href="{{ route('company.users.create') }}" class="erp-btn-primary">+ Add User</a>
+            @endif
+        </x-slot:actions>
+    </x-erp.page-header>
 
-    @if (session('status'))
-        <div class="rounded-lg border border-success-200 bg-success-50 px-4 py-3 text-sm text-success-700">{{ session('status') }}</div>
-    @endif
+    <x-erp.alert-banner />
 
-    <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-        <table class="w-full text-left text-sm">
-            <thead class="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800">
-                <tr>
-                    <th class="px-5 py-3.5">Name</th>
-                    <th class="px-5 py-3.5">Email</th>
-                    <th class="px-5 py-3.5">Role</th>
-                    <th class="px-5 py-3.5">Status</th>
-                    <th class="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                @forelse ($users as $u)
-                    <tr>
-                        <td class="px-5 py-3.5 font-medium">{{ $u->name }}</td>
-                        <td class="px-5 py-3.5">{{ $u->email }}</td>
-                        <td class="px-5 py-3.5">{{ $u->roles->pluck('name')->join(', ') ?: 'No Role' }}</td>
-                        <td class="px-5 py-3.5 capitalize">{{ $u->status }}</td>
-                        <td class="px-5 py-3.5 text-right space-x-2">
-                            <a href="{{ route('company.users.edit', $u) }}" class="text-xs font-medium text-brand-500 hover:underline">Edit</a>
-                            @if ($u->id !== auth()->id())
-                                <form method="POST" action="{{ route('company.users.destroy', $u) }}" class="inline">@csrf @method('DELETE')<button type="submit" class="text-xs font-medium text-error-500 hover:underline">Delete</button></form>
-                            @endif
-                        </td>
-                    </tr>
-                @empty
-                    <tr><td colspan="5" class="px-5 py-6 text-center text-gray-500">No users found.</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-    </div>
-    <div>{{ $users->links() }}</div>
+    <x-erp.filter-bar :action="route('company.users.index')" searchPlaceholder="Search name or email...">
+        <select name="status" class="erp-input max-w-[160px]">
+            <option value="">All Statuses</option>
+            <option value="active" @selected(request('status') === 'active')>Active</option>
+            <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
+            <option value="suspended" @selected(request('status') === 'suspended')>Suspended</option>
+        </select>
+    </x-erp.filter-bar>
+
+    <x-erp.data-table>
+        <x-slot:head>
+            <tr>
+                <th class="px-5 py-3">User</th>
+                <th class="px-5 py-3">Roles</th>
+                <th class="px-5 py-3">Sites / Stores</th>
+                <th class="px-5 py-3">Status</th>
+                <th class="px-5 py-3 text-right">Actions</th>
+            </tr>
+        </x-slot:head>
+
+        @forelse ($users as $u)
+            <tr>
+                <td class="px-5 py-3">
+                    <a href="{{ route('company.users.show', $u) }}" class="font-medium text-brand-600 hover:underline dark:text-brand-400">{{ $u->name }}</a>
+                    <div class="text-xs text-gray-500">{{ $u->email }}</div>
+                </td>
+                <td class="px-5 py-3">
+                    <div class="flex flex-wrap gap-1">
+                        @forelse ($u->roles as $r)
+                            <x-erp.status-badge status="system" :label="$r->name" />
+                        @empty
+                            <span class="text-xs text-gray-400">None</span>
+                        @endforelse
+                    </div>
+                </td>
+                <td class="px-5 py-3 text-xs text-gray-600 dark:text-gray-300">
+                    {{ $u->assignedSites->count() }} site(s) &bull; {{ $u->assignedWarehouses->count() }} store(s)
+                </td>
+                <td class="px-5 py-3">
+                    <x-erp.status-badge :status="$u->status" />
+                </td>
+                <td class="px-5 py-3 text-right space-x-2 whitespace-nowrap">
+                    <a href="{{ route('company.users.show', $u) }}" class="text-xs text-gray-600 hover:underline dark:text-gray-300">Permissions</a>
+
+                    @if (auth()->user()?->hasPermission('users.edit'))
+                        <a href="{{ route('company.users.edit', $u) }}" class="text-xs text-brand-600 hover:underline dark:text-brand-400">Edit</a>
+                        @if ($u->id !== auth()->id())
+                            <form method="POST" action="{{ route('company.users.toggle-status', $u) }}" class="inline">
+                                @csrf
+                                @method('PATCH')
+                                <button type="submit" class="text-xs text-warning-600 hover:underline">
+                                    {{ $u->status === 'active' ? 'Deactivate' : 'Activate' }}
+                                </button>
+                            </form>
+                        @endif
+                    @endif
+
+                    @if ($u->id !== auth()->id() && auth()->user()?->hasPermission('users.delete'))
+                        <form method="POST" action="{{ route('company.users.destroy', $u) }}" class="inline" data-confirm="Remove {{ $u->name }} from this company?">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="text-xs text-error-600 hover:underline">Remove</button>
+                        </form>
+                    @endif
+                </td>
+            </tr>
+        @empty
+            <x-erp.empty-state colspan="5" message="No users found in this company." />
+        @endforelse
+    </x-erp.data-table>
+
+    <x-erp.pagination :paginator="$users" />
 </div>
 @endsection

@@ -17,11 +17,9 @@
         $brandName = $activeCompany?->name ?: ($activeTenant?->name ?: $platformName);
         $brandLogo = $activeCompany?->logo_path ?: ($activeTenant?->logo_path ?: $platformLogo);
     } else {
-        $domain = app(DomainContext::class)->getDomain();
-        $domainCompany = $domain?->activeCompanies()->first();
-        $domainTenant = $domain?->tenants()->first();
-        $brandName = $domainCompany?->name ?: ($domainTenant?->name ?: $platformName);
-        $brandLogo = $domainCompany?->logo_path ?: ($domainTenant?->logo_path ?: $platformLogo);
+        $brandedTenant = app(DomainContext::class)->getSingleBrandingTenant();
+        $brandName = $brandedTenant?->name ?: $platformName;
+        $brandLogo = $brandedTenant?->logo_path ?: $platformLogo;
     }
 
     $pageMeta = config('page-meta.' . str_replace('.', '\.', '/' . trim(request()->path(), '/')));
