@@ -4,10 +4,10 @@
 <div class="space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-            <h1 class="text-2xl font-bold">Supplier Management</h1>
+            <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Supplier Management</h1>
             <p class="text-sm text-gray-500">Manage suppliers, types, contact details, and status.</p>
         </div>
-        <a href="{{ route('company.suppliers.create') }}" class="inline-flex items-center justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-600">+ Add New Supplier</a>
+        <a href="{{ route('company.suppliers.create') }}" class="inline-flex items-center justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-brand-600">+ Add New Supplier</a>
     </div>
 
     @if (session('status'))
@@ -18,41 +18,28 @@
         <div class="rounded-lg border border-error-200 bg-error-50 px-4 py-3 text-sm text-error-700">{{ $errors->first() }}</div>
     @endif
 
-    <form method="GET" action="{{ route('company.suppliers.index') }}" class="grid grid-cols-1 gap-3 rounded-2xl border border-gray-200 bg-white p-4 sm:grid-cols-6 dark:border-gray-800 dark:bg-white/[0.03]">
-        <div class="sm:col-span-2">
-            <input type="text" name="search" value="{{ request('search') }}" placeholder="Search suppliers by name, email, phone, TIN..." class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-        </div>
-        <div>
-            <select name="supplier_type" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                <option value="">All Types</option>
-                @foreach ($supplierTypes as $type)
-                    <option value="{{ $type }}" @selected(request('supplier_type') === $type)>{{ $type }}</option>
-                @endforeach
-            </select>
-        </div>
-        <div>
-            <select name="status" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                <option value="">All Status</option>
-                <option value="active" @selected(request('status') === 'active')>Active</option>
-                <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
-            </select>
-        </div>
-        <div>
-            <select name="per_page" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                @foreach ([10, 15, 25, 50] as $size)
-                    <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }} / page</option>
-                @endforeach
-            </select>
-        </div>
-        <div class="flex items-center gap-2">
-            <button type="submit" class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600">Filter</button>
-            <a href="{{ route('company.suppliers.index') }}" class="inline-flex h-10 items-center rounded-lg border border-gray-300 px-3 text-sm text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300">Reset</a>
-        </div>
-    </form>
+    <x-erp.filter-toolbar :action="route('company.suppliers.index')" searchPlaceholder="Search suppliers by name, email, phone, TIN..." :resetUrl="route('company.suppliers.index')">
+        <select name="supplier_type" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">All Types</option>
+            @foreach ($supplierTypes as $type)
+                <option value="{{ $type }}" @selected(request('supplier_type') === $type)>{{ $type }}</option>
+            @endforeach
+        </select>
+        <select name="status" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">All Status</option>
+            <option value="active" @selected(request('status') === 'active')>Active</option>
+            <option value="inactive" @selected(request('status') === 'inactive')>Inactive</option>
+        </select>
+        <select name="per_page" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+            @foreach ([10, 15, 25, 50] as $size)
+                <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }} / page</option>
+            @endforeach
+        </select>
+    </x-erp.filter-toolbar>
 
-    <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+    <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-xs dark:border-gray-800 dark:bg-white/[0.03]">
         <table class="w-full text-left text-sm">
-            <thead class="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800">
+            <thead class="border-b border-gray-200 bg-gray-50/80 text-xs uppercase text-gray-500 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
                     <th class="px-5 py-3 text-center">S.No</th>
                     <th class="px-5 py-3">
@@ -85,9 +72,9 @@
                             default => 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
                         };
                     @endphp
-                    <tr>
+                    <tr class="transition hover:bg-gray-50/70 dark:hover:bg-white/[0.02]">
                         <td class="px-5 py-3 text-center text-xs text-gray-500">{{ ($suppliers->firstItem() ?? 0) + $loop->index }}</td>
-                        <td class="px-5 py-3 text-xs text-gray-600 dark:text-gray-300">{{ $s->created_at ? $s->created_at->format('d/m/Y') : 'N/A' }}</td>
+                        <td class="px-5 py-3 text-xs text-gray-600 dark:text-gray-300">{{ \App\Support\DateFormat::format($s->created_at, 'N/A') }}</td>
                         <td class="px-5 py-3 font-medium">
                             <a href="{{ route('company.suppliers.show', $s) }}" class="text-brand-600 hover:underline">{{ $s->name }}</a>
                         </td>
@@ -106,13 +93,13 @@
                                 </button>
                             </form>
                         </td>
-                        <td class="px-5 py-3 text-right space-x-2">
-                            <a href="{{ route('company.suppliers.show', $s) }}" class="text-xs text-gray-600 hover:underline dark:text-gray-300">View</a>
-                            <a href="{{ route('company.suppliers.edit', $s) }}" class="text-xs text-brand-500 hover:underline">Edit</a>
-                            <form method="POST" action="{{ route('company.suppliers.destroy', $s) }}" class="inline" data-confirm="Delete supplier '{{ $s->name }}'?">
-                                @csrf @method('DELETE')
-                                <button type="submit" class="text-xs text-error-500 hover:underline">Delete</button>
-                            </form>
+                        <td class="px-5 py-3 text-right whitespace-nowrap">
+                            <x-erp.action-buttons
+                                :viewUrl="route('company.suppliers.show', $s)"
+                                :editUrl="route('company.suppliers.edit', $s)"
+                                :deleteUrl="route('company.suppliers.destroy', $s)"
+                                :deleteConfirm="'Delete supplier ' . $s->name . '?'"
+                            />
                         </td>
                     </tr>
                 @empty

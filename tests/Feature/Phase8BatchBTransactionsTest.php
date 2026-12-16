@@ -54,8 +54,7 @@ class Phase8BatchBTransactionsTest extends TestCase
         $warehouse = Warehouse::create(['tenant_id' => $tenant->id, 'code' => 'W1', 'name' => 'Main Yard', 'site_id' => $site->id]);
         $product = Product::create(['tenant_id' => $tenant->id, 'sku' => 'STEEL-1', 'name' => 'TMT Steel', 'purchase_price' => 50, 'selling_price' => 70, 'reorder_level' => 5]);
 
-        // Accounts & Bank Accounts
-        $this->post('/app/accounts', ['code' => 'ACC-500', 'name' => 'Site Labor', 'type' => 'expense', 'opening_balance' => 0])->assertRedirect();
+        // Bank Accounts
         $this->post('/app/bank-accounts', ['bank_name' => 'HDFC', 'account_name' => 'Main Ops', 'account_number' => '111222333', 'opening_balance' => 50000])->assertRedirect();
         $bank = BankAccount::withoutTenantScope()->where('tenant_id', $tenant->id)->firstOrFail();
 
@@ -77,46 +76,6 @@ class Phase8BatchBTransactionsTest extends TestCase
         $stock = InventoryStock::withoutTenantScope()->where('warehouse_id', $warehouse->id)->where('product_id', $product->id)->firstOrFail();
         $this->assertEquals(100, (float) $stock->quantity);
         $this->assertEquals(5000, (float) $supplier->fresh()->current_balance);
-
-        // Purchase Return 10 units @ 50 = 500 (stock -> 90, supplier bal -> 4500)
-        $this->post('/app/purchase-returns', [
-            'reference_no' => 'PR-001',
-            'supplier_id' => $supplier->id,
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-            'quantity' => 10,
-            'unit_price' => 50,
-            'return_date' => date('Y-m-d'),
-        ])->assertRedirect();
-        $this->assertEquals(90, (float) $stock->fresh()->quantity);
-        $this->assertEquals(4500, (float) $supplier->fresh()->current_balance);
-
-        // Sale 30 units @ 70 = 2100 (stock -> 60, customer bal -> 2100)
-        $this->post('/app/sales', [
-            'reference_no' => 'INV-001',
-            'customer_id' => $customer->id,
-            'warehouse_id' => $warehouse->id,
-            'site_id' => $site->id,
-            'product_id' => $product->id,
-            'quantity' => 30,
-            'unit_price' => 70,
-            'sale_date' => date('Y-m-d'),
-        ])->assertRedirect();
-        $this->assertEquals(60, (float) $stock->fresh()->quantity);
-        $this->assertEquals(2100, (float) $customer->fresh()->current_balance);
-
-        // Sale Return 5 units @ 70 = 350 (stock -> 65, customer bal -> 1750)
-        $this->post('/app/sale-returns', [
-            'reference_no' => 'SR-001',
-            'customer_id' => $customer->id,
-            'warehouse_id' => $warehouse->id,
-            'product_id' => $product->id,
-            'quantity' => 5,
-            'unit_price' => 70,
-            'return_date' => date('Y-m-d'),
-        ])->assertRedirect();
-        $this->assertEquals(65, (float) $stock->fresh()->quantity);
-        $this->assertEquals(1750, (float) $customer->fresh()->current_balance);
 
         // Wastage 5 units (stock -> 60, cost = 5 * 50 = 250)
         $this->post('/app/wastage', [

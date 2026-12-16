@@ -19,6 +19,12 @@ class CategoryController extends Controller
         if ($search = trim((string) $request->input('search'))) {
             $query->where('name', 'like', "%{$search}%");
         }
+        $status = $request->input('status');
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
+        }
         $categories = $query->latest()->paginate(15)->withQueryString();
 
         return view('company.categories.index', compact('categories'));

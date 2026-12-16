@@ -12,9 +12,19 @@ use Illuminate\View\View;
 
 class UnitController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $units = Unit::query()->latest()->paginate(15);
+        $query = Unit::query();
+        if ($search = trim((string) $request->input('search'))) {
+            $query->where(fn ($q) => $q->where('name', 'like', "%{$search}%")->orWhere('short_name', 'like', "%{$search}%"));
+        }
+        $status = $request->input('status');
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
+        }
+        $units = $query->latest()->paginate(15)->withQueryString();
 
         return view('company.units.index', compact('units'));
     }

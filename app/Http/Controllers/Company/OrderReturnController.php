@@ -3,8 +3,12 @@
 namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
+use App\Models\Product;
+use App\Models\Site;
+use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\Erp\WastageReturnService;
 use App\Services\TenantContext;
@@ -16,11 +20,41 @@ use Illuminate\View\View;
 
 class OrderReturnController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
-        $returns = OrderReturn::query()->with(['order', 'site', 'warehouse', 'items.product'])->latest()->paginate(15);
+        $query = OrderReturn::query()->with(['order', 'site', 'warehouse', 'items.product']);
 
-        return view('company.returns.index', compact('returns'));
+        if ($type = $request->input('type')) {
+            $query->where('type', $type);
+        }
+        if ($status = $request->input('status')) {
+            $query->where('status', $status);
+        }
+        if ($siteId = $request->input('site_id')) {
+            $query->where('site_id', $siteId);
+        }
+        if ($search = trim((string) $request->input('search'))) {
+            $query->where(function ($q) use ($search): void {
+                $q->where('reason', 'like', "%{$search}%")
+                    ->orWhereHas('site', fn ($sq) => $sq->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('order', fn ($oq) => $oq->where('order_number', 'like', "%{$search}%"));
+            });
+        }
+
+        $returns = $query->latest('id')->paginate(15)->withQueryString();
+        $sites = Site::query()->orderBy('name')->get();
+
+        return view('company.returns.index', compact('returns', 'sites'));
+    }
+
+    public function create(): View
+    {
+        $orders = Order::query()->with(['site', 'items.product'])->latest('id')->get();
+        $sites = Site::query()->orderBy('name')->get();
+        $warehouses = Warehouse::query()->orderBy('name')->get();
+        $products = Product::query()->where('is_active', true)->with('unit')->orderBy('name')->get();
+
+        return view('company.returns.create', compact('orders', 'sites', 'warehouses', 'products'));
     }
 
     public function store(Request $request, TenantContext $tenantContext, CompanyContext $companyContext): RedirectResponse
@@ -72,7 +106,26 @@ class OrderReturnController extends Controller
             }
         });
 
-        return back()->with('status', 'Return recorded.');
+        return redirect()->route('company.returns.index')->with('status', 'Return recorded.');
+    }
+
+    public function show(OrderReturn $orderReturn): View
+    {
+        $orderReturn->load(['order', 'site', 'warehouse', 'items.product.unit']);
+
+        return view('company.returns.show', compact('orderReturn'));
+    }
+
+    public function destroy(OrderReturn $orderReturn): RedirectResponse
+    {
+        if ($orderReturn->status === 'approved') {
+            return back()->withErrors(['return' => 'Approved returns cannot be deleted.']);
+        }
+
+        $orderReturn->items()->delete();
+        $orderReturn->delete();
+
+        return redirect()->route('company.returns.index')->with('status', 'Return deleted.');
     }
 
     public function approve(Request $request, OrderReturn $orderReturn, WastageReturnService $service): RedirectResponse

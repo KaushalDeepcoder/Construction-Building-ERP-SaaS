@@ -33,10 +33,17 @@ class ProductController extends Controller
         if ($store = $request->input('store')) {
             $query->where('store', $store);
         }
+        $status = $request->input('status');
+        if ($status === 'active') {
+            $query->where('is_active', true);
+        } elseif ($status === 'inactive') {
+            $query->where('is_active', false);
+        }
 
         $products = $query->latest()->paginate(15)->withQueryString();
+        $categories = Category::query()->orderBy('name')->get();
 
-        return view('company.products.index', compact('products'));
+        return view('company.products.index', compact('products', 'categories'));
     }
 
     public function create(): View

@@ -62,28 +62,58 @@
                 <x-svg.horizontal-dots />
             </x-ui.button>
 
-            <!-- Search (desktop only) -->
-            <div class="hidden xl:block" x-data="{}"
-                @keydown.window="if (($event.metaKey || $event.ctrlKey) && $event.key.toLowerCase() === 'k') { $event.preventDefault(); $refs.searchInput?.focus(); }">
-                <form @submit.prevent>
-                    <x-ui.field class="xl:w-107.5">
-                        <x-ui.input-group class="border-gray-200 bg-transparent dark:border-gray-800 dark:bg-white/3">
-                            <x-ui.input-group.addon align="inline-start">
-                                <x-svg.search class="size-5 text-gray-500 dark:text-gray-400" />
-                            </x-ui.input-group.addon>
-                            <x-ui.input-group.input x-ref="searchInput" type="text" placeholder="{{ __('header.searchPlaceholder') }}"
-                                class="text-gray-800 placeholder:text-gray-400 dark:text-white/90 dark:placeholder:text-white/30" />
-                            <x-ui.input-group.addon align="inline-end">
-                                <x-ui.badge variant="light" color="gray" size="sm"
-                                    class="cursor-pointer gap-0.5 rounded-lg border border-gray-200 bg-gray-50 px-1.75 py-[4.5px] text-xs tracking-[-0.2px] text-gray-500 shadow-none dark:border-gray-800 dark:bg-white/3 dark:text-gray-400">
-                                    <span>⌘</span>
-                                    <span>K</span>
-                                </x-ui.badge>
-                            </x-ui.input-group.addon>
-                        </x-ui.input-group>
-                    </x-ui.field>
-                </form>
-            </div>
+            <!-- Breadcrumb (desktop) -->
+            @php
+                $headerRouteName = request()->route()?->getName() ?? '';
+                $headerHomeUrl = str_starts_with($headerRouteName, 'admin.') ? route('admin.dashboard') : route('company.dashboard');
+                $headerCrumbs = [['label' => 'Dashboard', 'url' => $headerHomeUrl]];
+                $headerParts = explode('.', $headerRouteName);
+                if (count($headerParts) >= 2 && $headerParts[1] !== 'dashboard') {
+                    $res = $headerParts[1];
+                    $act = $headerParts[2] ?? 'index';
+                    $resLabel = match ($res) {
+                        'sites' => 'Sites / Projects',
+                        'site-budgets' => 'Site Budgets',
+                        'customer-payments' => 'Customer Payments',
+                        'supplier-payments' => 'Supplier Payments',
+                        'cash-in-hand' => 'Cash In-hand',
+                        'bank-accounts' => 'Bank Accounts',
+                        'bank-statements' => 'Bank Statements',
+                        'expense-categories' => 'Expense Categories',
+                        'settings' => 'Company Settings',
+                        default => ucwords(str_replace('-', ' ', $res)),
+                    };
+                    $idxRoute = $headerParts[0] . '.' . $res . '.index';
+                    $resUrl = \Illuminate\Support\Facades\Route::has($idxRoute) ? route($idxRoute) : null;
+                    $headerCrumbs[] = ['label' => $resLabel, 'url' => $act === 'index' ? null : $resUrl];
+
+                    if ($act !== 'index') {
+                        $actLabel = match ($act) {
+                            'create' => 'Add New',
+                            'edit' => 'Edit',
+                            'show' => 'Details',
+                            'customers' => 'Customers',
+                            'suppliers' => 'Suppliers',
+                            default => ucwords(str_replace('-', ' ', $act)),
+                        };
+                        $headerCrumbs[] = ['label' => $actLabel, 'url' => null];
+                    }
+                }
+            @endphp
+            <nav aria-label="Breadcrumb" class="hidden xl:flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400">
+                @foreach ($headerCrumbs as $idx => $crumb)
+                    @if ($idx > 0)
+                        <svg class="h-3.5 w-3.5 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                        </svg>
+                    @endif
+                    @if (! empty($crumb['url']) && ! $loop->last)
+                        <a href="{{ $crumb['url'] }}" class="font-medium text-gray-600 transition hover:text-brand-600 dark:text-gray-300">{{ $crumb['label'] }}</a>
+                    @else
+                        <span class="{{ $loop->last ? 'font-semibold text-gray-800 dark:text-white/90' : '' }}">{{ $crumb['label'] }}</span>
+                    @endif
+                @endforeach
+            </nav>
         </div>
 
         <!-- Right side content -->

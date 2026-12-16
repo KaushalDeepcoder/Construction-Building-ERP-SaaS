@@ -1,14 +1,16 @@
 <?php
 
-use App\Http\Controllers\Company\AccountController as CompanyAccountController;
 use App\Http\Controllers\Company\BankAccountController as CompanyBankAccountController;
+use App\Http\Controllers\Company\BankStatementController as CompanyBankStatementController;
 use App\Http\Controllers\Company\BillingController as CompanyBillingController;
+use App\Http\Controllers\Company\CashInHandController as CompanyCashInHandController;
 use App\Http\Controllers\Company\CategoryController as CompanyCategoryController;
 use App\Http\Controllers\Company\CompanyManagementController;
 use App\Http\Controllers\Company\CompanySwitchController;
 use App\Http\Controllers\Company\CustomerController as CompanyCustomerController;
 use App\Http\Controllers\Company\DashboardController as CompanyDashboardController;
 use App\Http\Controllers\Company\ErpPaymentController as CompanyErpPaymentController;
+use App\Http\Controllers\Company\ExpenseCategoryController as CompanyExpenseCategoryController;
 use App\Http\Controllers\Company\ExpenseController as CompanyExpenseController;
 use App\Http\Controllers\Company\MaterialController as CompanyMaterialController;
 use App\Http\Controllers\Company\OrderController as CompanyOrderController;
@@ -16,11 +18,8 @@ use App\Http\Controllers\Company\OrderReturnController as CompanyOrderReturnCont
 use App\Http\Controllers\Company\ProductController as CompanyProductController;
 use App\Http\Controllers\Company\ProfileController as CompanyProfileController;
 use App\Http\Controllers\Company\PurchaseController as CompanyPurchaseController;
-use App\Http\Controllers\Company\PurchaseReturnController as CompanyPurchaseReturnController;
 use App\Http\Controllers\Company\ReportController as CompanyReportController;
 use App\Http\Controllers\Company\RoleController as CompanyRoleController;
-use App\Http\Controllers\Company\SaleController as CompanySaleController;
-use App\Http\Controllers\Company\SaleReturnController as CompanySaleReturnController;
 use App\Http\Controllers\Company\SalesInvoiceController as CompanySalesInvoiceController;
 use App\Http\Controllers\Company\SettingsController as CompanySettingsController;
 use App\Http\Controllers\Company\SiteBudgetController as CompanySiteBudgetController;
@@ -260,55 +259,99 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
 
             Route::middleware('module:purchases')->group(function () {
                 Route::get('purchases', [CompanyPurchaseController::class, 'index'])->middleware('permission:purchases.view')->name('purchases.index');
+                Route::get('purchases/create', [CompanyPurchaseController::class, 'create'])->middleware('permission:purchases.create')->name('purchases.create');
                 Route::post('purchases', [CompanyPurchaseController::class, 'store'])->middleware('permission:purchases.create')->name('purchases.store');
-                Route::get('purchase-returns', [CompanyPurchaseReturnController::class, 'index'])->middleware('permission:purchases.view')->name('purchase-returns.index');
-                Route::post('purchase-returns', [CompanyPurchaseReturnController::class, 'store'])->middleware('permission:purchases.create')->name('purchase-returns.store');
+                Route::get('purchases/{purchase}', [CompanyPurchaseController::class, 'show'])->middleware('permission:purchases.view')->name('purchases.show');
+                Route::get('purchases/{purchase}/edit', [CompanyPurchaseController::class, 'edit'])->middleware('permission:purchases.edit')->name('purchases.edit');
+                Route::put('purchases/{purchase}', [CompanyPurchaseController::class, 'update'])->middleware('permission:purchases.edit')->name('purchases.update');
+                Route::delete('purchases/{purchase}', [CompanyPurchaseController::class, 'destroy'])->middleware('permission:purchases.delete')->name('purchases.destroy');
             });
 
             Route::middleware('module:sales')->group(function () {
-                Route::get('sales', [CompanySaleController::class, 'index'])->middleware('permission:sales.view')->name('sales.index');
-                Route::post('sales', [CompanySaleController::class, 'store'])->middleware('permission:sales.create')->name('sales.store');
-                Route::get('sale-returns', [CompanySaleReturnController::class, 'index'])->middleware('permission:sales.view')->name('sale-returns.index');
-                Route::post('sale-returns', [CompanySaleReturnController::class, 'store'])->middleware('permission:sales.create')->name('sale-returns.store');
-
                 Route::get('orders', [CompanyOrderController::class, 'index'])->middleware('permission:orders.view')->name('orders.index');
+                Route::get('orders/create', [CompanyOrderController::class, 'create'])->middleware('permission:orders.create')->name('orders.create');
                 Route::post('orders', [CompanyOrderController::class, 'store'])->middleware('permission:orders.create')->name('orders.store');
+                Route::get('orders/{order}', [CompanyOrderController::class, 'show'])->middleware('permission:orders.view')->name('orders.show');
+                Route::get('orders/{order}/edit', [CompanyOrderController::class, 'edit'])->middleware('permission:orders.edit')->name('orders.edit');
+                Route::put('orders/{order}', [CompanyOrderController::class, 'update'])->middleware('permission:orders.edit')->name('orders.update');
+                Route::delete('orders/{order}', [CompanyOrderController::class, 'destroy'])->middleware('permission:orders.delete')->name('orders.destroy');
                 Route::post('orders/{order}/approve', [CompanyOrderController::class, 'approve'])->middleware('permission:orders.approve')->name('orders.approve');
                 Route::post('orders/{order}/deliver', [CompanyOrderController::class, 'deliver'])->middleware('permission:orders.approve')->name('orders.deliver');
                 Route::post('orders/{order}/complete', [CompanyOrderController::class, 'complete'])->middleware('permission:orders.approve')->name('orders.complete');
                 Route::post('orders/{order}/reject', [CompanyOrderController::class, 'reject'])->middleware('permission:orders.reject')->name('orders.reject');
 
-                Route::get('lpos', [CompanyOrderController::class, 'index'])->middleware('permission:orders.view')->name('lpos.index');
-
                 Route::get('invoices', [CompanySalesInvoiceController::class, 'index'])->middleware('permission:invoices.view')->name('invoices.index');
+                Route::get('invoices/create', [CompanySalesInvoiceController::class, 'create'])->middleware('permission:invoices.create')->name('invoices.create');
                 Route::post('invoices', [CompanySalesInvoiceController::class, 'store'])->middleware('permission:invoices.create')->name('invoices.store');
+                Route::get('invoices/{invoice}', [CompanySalesInvoiceController::class, 'show'])->middleware('permission:invoices.view')->name('invoices.show');
+                Route::get('invoices/{invoice}/edit', [CompanySalesInvoiceController::class, 'edit'])->middleware('permission:invoices.edit')->name('invoices.edit');
+                Route::put('invoices/{invoice}', [CompanySalesInvoiceController::class, 'update'])->middleware('permission:invoices.edit')->name('invoices.update');
+                Route::delete('invoices/{invoice}', [CompanySalesInvoiceController::class, 'destroy'])->middleware('permission:invoices.delete')->name('invoices.destroy');
                 Route::post('invoices/{invoice}/confirm', [CompanySalesInvoiceController::class, 'confirm'])->middleware('permission:invoices.approve')->name('invoices.confirm');
 
                 Route::get('returns', [CompanyOrderReturnController::class, 'index'])->middleware('permission:sales.view')->name('returns.index');
+                Route::get('returns/create', [CompanyOrderReturnController::class, 'create'])->middleware('permission:sales.create')->name('returns.create');
                 Route::post('returns', [CompanyOrderReturnController::class, 'store'])->middleware('permission:sales.create')->name('returns.store');
+                Route::get('returns/{orderReturn}', [CompanyOrderReturnController::class, 'show'])->middleware('permission:sales.view')->name('returns.show');
+                Route::delete('returns/{orderReturn}', [CompanyOrderReturnController::class, 'destroy'])->middleware('permission:sales.delete')->name('returns.destroy');
                 Route::post('returns/{orderReturn}/approve', [CompanyOrderReturnController::class, 'approve'])->middleware('permission:orders.approve')->name('returns.approve');
             });
 
             Route::middleware('module:wastage')->group(function () {
                 Route::get('wastage', [CompanyWastageController::class, 'index'])->middleware('permission:wastage.view')->name('wastage.index');
+                Route::get('wastage/create', [CompanyWastageController::class, 'create'])->middleware('permission:wastage.create')->name('wastage.create');
                 Route::post('wastage', [CompanyWastageController::class, 'store'])->middleware('permission:wastage.create')->name('wastage.store');
+                Route::get('wastage/{wastage}', [CompanyWastageController::class, 'show'])->middleware('permission:wastage.view')->name('wastage.show');
+                Route::delete('wastage/{wastage}', [CompanyWastageController::class, 'destroy'])->middleware('permission:wastage.delete')->name('wastage.destroy');
             });
 
             Route::middleware('module:expenses')->group(function () {
                 Route::get('expenses', [CompanyExpenseController::class, 'index'])->middleware('permission:expenses.view')->name('expenses.index');
+                Route::get('expenses/create', [CompanyExpenseController::class, 'create'])->middleware('permission:expenses.create')->name('expenses.create');
                 Route::post('expenses', [CompanyExpenseController::class, 'store'])->middleware('permission:expenses.create')->name('expenses.store');
+                Route::get('expenses/{expense}/edit', [CompanyExpenseController::class, 'edit'])->middleware('permission:expenses.edit')->name('expenses.edit');
+                Route::put('expenses/{expense}', [CompanyExpenseController::class, 'update'])->middleware('permission:expenses.edit')->name('expenses.update');
+                Route::delete('expenses/{expense}', [CompanyExpenseController::class, 'destroy'])->middleware('permission:expenses.delete')->name('expenses.destroy');
+
+                Route::get('expense-categories', [CompanyExpenseCategoryController::class, 'index'])->middleware('permission:expenses.view')->name('expense-categories.index');
+                Route::post('expense-categories', [CompanyExpenseCategoryController::class, 'store'])->middleware('permission:expenses.create')->name('expense-categories.store');
+                Route::put('expense-categories/{expenseCategory}', [CompanyExpenseCategoryController::class, 'update'])->middleware('permission:expenses.edit')->name('expense-categories.update');
+                Route::patch('expense-categories/{expenseCategory}/toggle-status', [CompanyExpenseCategoryController::class, 'toggleStatus'])->middleware('permission:expenses.edit')->name('expense-categories.toggle-status');
+                Route::delete('expense-categories/{expenseCategory}', [CompanyExpenseCategoryController::class, 'destroy'])->middleware('permission:expenses.delete')->name('expense-categories.destroy');
             });
 
             Route::middleware('module:accounting')->group(function () {
-                Route::get('accounts', [CompanyAccountController::class, 'index'])->middleware('permission:accounts.view')->name('accounts.index');
-                Route::post('accounts', [CompanyAccountController::class, 'store'])->middleware('permission:accounts.create')->name('accounts.store');
                 Route::get('bank-accounts', [CompanyBankAccountController::class, 'index'])->middleware('permission:accounts.view')->name('bank-accounts.index');
                 Route::post('bank-accounts', [CompanyBankAccountController::class, 'store'])->middleware('permission:accounts.create')->name('bank-accounts.store');
+                Route::get('bank-accounts/{bankAccount}', [CompanyBankAccountController::class, 'show'])->middleware('permission:accounts.view')->name('bank-accounts.show');
+                Route::get('bank-accounts/{bankAccount}/edit', [CompanyBankAccountController::class, 'edit'])->middleware('permission:accounts.edit')->name('bank-accounts.edit');
+                Route::put('bank-accounts/{bankAccount}', [CompanyBankAccountController::class, 'update'])->middleware('permission:accounts.edit')->name('bank-accounts.update');
+                Route::patch('bank-accounts/{bankAccount}/toggle-status', [CompanyBankAccountController::class, 'toggleStatus'])->middleware('permission:accounts.edit')->name('bank-accounts.toggle-status');
+                Route::delete('bank-accounts/{bankAccount}', [CompanyBankAccountController::class, 'destroy'])->middleware('permission:accounts.delete')->name('bank-accounts.destroy');
+
+                Route::get('cash-in-hand', [CompanyCashInHandController::class, 'index'])->middleware('permission:accounts.view')->name('cash-in-hand.index');
+                Route::post('cash-in-hand', [CompanyCashInHandController::class, 'store'])->middleware('permission:accounts.create')->name('cash-in-hand.store');
+                Route::get('cash-in-hand/{cashInHand}', [CompanyCashInHandController::class, 'show'])->middleware('permission:accounts.view')->name('cash-in-hand.show');
+                Route::post('cash-in-hand/{cashInHand}/transaction', [CompanyCashInHandController::class, 'recordTransaction'])->middleware('permission:accounts.create')->name('cash-in-hand.transaction');
+
+                Route::get('bank-statements', [CompanyBankStatementController::class, 'index'])->middleware('permission:accounts.view')->name('bank-statements.index');
+                Route::get('bank-statements/create', [CompanyBankStatementController::class, 'create'])->middleware('permission:accounts.create')->name('bank-statements.create');
+                Route::post('bank-statements', [CompanyBankStatementController::class, 'store'])->middleware('permission:accounts.create')->name('bank-statements.store');
+                Route::get('bank-statements/{bankStatement}', [CompanyBankStatementController::class, 'show'])->middleware('permission:accounts.view')->name('bank-statements.show');
+                Route::post('bank-statements/{bankStatement}/confirm', [CompanyBankStatementController::class, 'confirm'])->middleware('permission:accounts.edit')->name('bank-statements.confirm');
+                Route::delete('bank-statements/{bankStatement}', [CompanyBankStatementController::class, 'destroy'])->middleware('permission:accounts.delete')->name('bank-statements.destroy');
             });
 
             Route::middleware('module:payments')->group(function () {
                 Route::get('payments', [CompanyErpPaymentController::class, 'index'])->middleware('permission:payments.view')->name('payments.index');
                 Route::post('payments', [CompanyErpPaymentController::class, 'store'])->middleware('permission:payments.create')->name('payments.store');
+                Route::delete('payments/{payment}', [CompanyErpPaymentController::class, 'destroy'])->middleware('permission:payments.delete')->name('payments.destroy');
+
+                Route::get('customer-payments', [CompanyErpPaymentController::class, 'customers'])->middleware('permission:payments.view')->name('customer-payments.index');
+                Route::get('customer-payments/create', [CompanyErpPaymentController::class, 'createCustomer'])->middleware('permission:payments.create')->name('customer-payments.create');
+                Route::get('supplier-payments', [CompanyErpPaymentController::class, 'suppliers'])->middleware('permission:payments.view')->name('supplier-payments.index');
+                Route::get('supplier-payments/create', [CompanyErpPaymentController::class, 'createSupplier'])->middleware('permission:payments.create')->name('supplier-payments.create');
+
                 Route::get('statements/customers', [CompanyStatementController::class, 'customers'])->middleware('permission:payments.view')->name('statements.customers');
                 Route::get('statements/suppliers', [CompanyStatementController::class, 'suppliers'])->middleware('permission:payments.view')->name('statements.suppliers');
             });

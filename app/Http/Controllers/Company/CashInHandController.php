@@ -1,0 +1,109 @@
+<?php
+
+namespace App\Http\Controllers\Company;
+
+use App\Http\Controllers\Controller;
+use App\Models\BankAccount;
+use App\Models\CashInHand;
+use App\Models\Site;
+use App\Models\User;
+use App\Services\CompanyContext;
+use App\Services\Erp\CashInHandService;
+use App\Services\TenantContext;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class CashInHandController extends Controller
+{
+    public function index(Request $request, CompanyContext $companyContext): View
+    {
+        $query = CashInHand::query()->with(['user', 'site']);
+
+        if ($siteId = $request->input('site_id')) {
+            $query->where('site_id', $siteId);
+        }
+        if ($search = trim((string) $request->input('search'))) {
+            $query->whereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%"));
+        }
+
+        $holders = $query->latest('id')->paginate(15)->withQueryString();
+        $users = User::query()->where('is_super_admin', false)->orderBy('name')->get();
+        $sites = Site::query()->orderBy('name')->get();
+        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
+
+        return view('company.cash_in_hand.index', compact('holders', 'users', 'sites', 'defaultCurrencyCode'));
+    }
+
+    public function store(Request $request, TenantContext $tenantContext, CashInHandService $service): RedirectResponse
+    {
+        $tenantId = $tenantContext->getTenantId();
+        $validated = $request->validate([
+            'user_id' => ['required', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
+            'site_id' => ['nullable', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
+            'initial_amount' => ['nullable', 'numeric', 'min:0'],
+        ]);
+
+        $holder = $service->holderFor(
+            (int) $validated['user_id'],
+            ! empty($validated['site_id']) ? (int) $validated['site_id'] : null,
+            $request->user()?->id
+        );
+
+        $initial = (float) ($validated['initial_amount'] ?? 0);
+        if ($initial > 0) {
+            $service->record(
+                $holder,
+                'in',
+                $initial,
+                now()->toDateString(),
+                null,
+                null,
+                'Initial cash allocation',
+                $request->user()?->id
+            );
+        }
+
+        return back()->with('status', 'Cash in-hand holder saved.');
+    }
+
+    public function show(CashInHand $cashInHand, CompanyContext $companyContext): View
+    {
+        $cashInHand->load(['user', 'site']);
+        $transactions = $cashInHand->transactions()->with('bankAccount')->latest('transaction_date')->latest('id')->paginate(20);
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
+        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
+
+        return view('company.cash_in_hand.show', compact('cashInHand', 'transactions', 'bankAccounts', 'defaultCurrencyCode'));
+    }
+
+    public function recordTransaction(
+        Request $request,
+        CashInHand $cashInHand,
+        TenantContext $tenantContext,
+        CashInHandService $service
+    ): RedirectResponse {
+        $tenantId = $tenantContext->getTenantId();
+        $validated = $request->validate([
+            'type' => ['required', Rule::in(['in', 'out'])],
+            'amount' => ['required', 'numeric', 'min:0.01'],
+            'transaction_date' => ['required', 'date'],
+            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
+            'description' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $service->record(
+            $cashInHand,
+            $validated['type'],
+            (float) $validated['amount'],
+            $validated['transaction_date'],
+            ! empty($validated['bank_account_id']) ? (int) $validated['bank_account_id'] : null,
+            null,
+            $validated['description'] ?? null,
+            $request->user()?->id
+        );
+
+        return back()->with('status', 'Cash transaction recorded.');
+    }
+}

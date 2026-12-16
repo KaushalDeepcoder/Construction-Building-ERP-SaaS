@@ -50,10 +50,6 @@
                     <input type="text" name="phone" value="{{ old('phone', $company->phone) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
                 </div>
                 <div>
-                    <label class="mb-1 block text-sm font-medium">Website</label>
-                    <input type="text" name="website" value="{{ old('website', $company->website) }}" placeholder="https://example.com" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-                </div>
-                <div>
                     <label class="mb-1 block text-sm font-medium">Tagline</label>
                     <input type="text" name="tagline" value="{{ old('tagline', $company->tagline) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
                 </div>
@@ -100,12 +96,6 @@
                     <label class="mb-1 block text-sm font-medium">Bank Branch</label>
                     <input type="text" name="bank_branch" value="{{ old('bank_branch', $company->bank_branch) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
                 </div>
-                <div class="sm:col-span-2 flex items-end pb-2">
-                    <label class="inline-flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="quotation_api_sites" value="1" @checked(old('quotation_api_sites', $company->quotation_api_sites)) class="rounded border-gray-300" />
-                        Enable Quotation API Sites Sync
-                    </label>
-                </div>
             </div>
         </div>
 
@@ -114,17 +104,30 @@
             <h2 class="mb-4 text-base font-semibold text-gray-800 dark:text-white/90">Branding &amp; Regional Preferences</h2>
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                    <label class="mb-1 block text-sm font-medium">Company Logo</label>
-                    <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif" class="text-sm" />
-                    @if ($company->logo_path)
-                        <div class="mt-2 flex items-center gap-3 text-xs text-gray-500">
-                            <span>Current: {{ basename($company->logo_path) }}</span>
-                            <label class="inline-flex items-center gap-1 text-error-600">
-                                <input type="checkbox" name="remove_logo" value="1" class="rounded border-gray-300" />
-                                Remove logo
+                    <label class="mb-2 block text-sm font-medium">Company Logo</label>
+                    <div class="flex flex-wrap items-center gap-4">
+                        @if ($company->logo_path)
+                            <div class="flex h-20 w-24 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white p-2 shadow-2xs dark:border-gray-700 dark:bg-gray-900">
+                                <img src="{{ asset('storage/' . $company->logo_path) }}" alt="{{ $company->name }}" class="max-h-full max-w-full object-contain" />
+                            </div>
+                        @endif
+                        <div class="flex-1 min-w-[200px] space-y-2">
+                            <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 shadow-2xs transition hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800">
+                                <svg class="h-4 w-4 text-brand-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5-5m0 0l5 5m-5-5v12" />
+                                </svg>
+                                <span>{{ $company->logo_path ? 'Change Logo' : 'Upload Logo' }}</span>
+                                <input type="file" name="logo" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" onchange="const n = this.files?.[0]?.name; if(n) this.closest('label').querySelector('span').textContent = n;" />
                             </label>
+                            <p class="text-[11px] text-gray-400">PNG, JPG, WEBP or GIF</p>
+                            @if ($company->logo_path)
+                                <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-error-600">
+                                    <input type="checkbox" name="remove_logo" value="1" class="rounded border-gray-300" />
+                                    Remove logo
+                                </label>
+                            @endif
                         </div>
-                    @endif
+                    </div>
                 </div>
                 <div>
                     <label class="mb-1 block text-sm font-medium">Brand Primary Color</label>
@@ -132,11 +135,21 @@
                 </div>
                 <div>
                     <label class="mb-1 block text-sm font-medium">Timezone *</label>
-                    <input type="text" name="timezone" value="{{ old('timezone', $company->timezone ?? $settings['timezone'] ?? 'UTC') }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                    <select name="timezone" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                        @php $currentTz = old('timezone', $company->timezone ?? $settings['timezone'] ?? 'UTC'); @endphp
+                        @foreach (timezone_identifiers_list() as $tzOption)
+                            <option value="{{ $tzOption }}" @selected($currentTz === $tzOption)>{{ $tzOption }}</option>
+                        @endforeach
+                    </select>
                 </div>
                 <div>
                     <label class="mb-1 block text-sm font-medium">Date Format *</label>
-                    <input type="text" name="date_format" value="{{ old('date_format', $company->date_format ?? $settings['date_format'] ?? 'Y-m-d') }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                    @php $currentFmt = old('date_format', $company->date_format ?? $settings['date_format'] ?? 'Y-m-d'); @endphp
+                    <select name="date_format" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                        @foreach (['Y-m-d' => 'YYYY-MM-DD (2026-12-31)', 'd/m/Y' => 'DD/MM/YYYY (31/12/2026)', 'm/d/Y' => 'MM/DD/YYYY (12/31/2026)', 'd-m-Y' => 'DD-MM-YYYY (31-12-2026)', 'd M Y' => 'DD MMM YYYY (31 Dec 2026)'] as $fmtVal => $fmtLbl)
+                            <option value="{{ $fmtVal }}" @selected($currentFmt === $fmtVal)>{{ $fmtLbl }}</option>
+                        @endforeach
+                    </select>
                 </div>
             </div>
             <div class="mt-6 flex justify-end">
@@ -152,31 +165,32 @@
             <p class="text-xs text-gray-500">Enable one or more currencies for this company. Changing the default currency does not alter historical transactions.</p>
         </div>
 
-        @if ($availableCurrencies->isNotEmpty())
-            <form method="POST" action="{{ route('company.settings.currencies.enable') }}" class="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-gray-100 bg-gray-50/70 p-4 sm:grid-cols-4 dark:border-gray-800 dark:bg-white/[0.02]">
-                @csrf
-                <div class="sm:col-span-2">
-                    <label class="mb-1 block text-xs font-medium text-gray-600">Add Currency</label>
-                    <select name="currency_id" required class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                        <option value="">Select currency...</option>
-                        @foreach ($availableCurrencies as $avail)
-                            <option value="{{ $avail->id }}">{{ $avail->code }} &mdash; {{ $avail->name }} ({{ $avail->symbol }})</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div>
-                    <label class="mb-1 block text-xs font-medium text-gray-600">Rate (1 unit = X default)</label>
-                    <input type="number" step="0.000001" min="0.000001" name="exchange_rate" value="1" required class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900" />
-                </div>
-                <div class="flex items-end gap-3">
-                    <label class="inline-flex items-center gap-1.5 text-xs">
-                        <input type="checkbox" name="is_default" value="1" class="rounded border-gray-300" />
-                        Default
-                    </label>
-                    <button type="submit" class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600">Enable</button>
-                </div>
-            </form>
-        @endif
+        <form method="POST" action="{{ route('company.settings.currencies.enable') }}" class="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-gray-100 bg-gray-50/70 p-4 sm:grid-cols-12 sm:items-end dark:border-gray-800 dark:bg-white/[0.02]">
+            @csrf
+            <div class="sm:col-span-2">
+                <label class="mb-1 block text-xs font-medium text-gray-600">Code *</label>
+                <input type="text" name="code" value="{{ old('code') }}" required maxlength="10" placeholder="EUR" class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm uppercase dark:border-gray-700 dark:bg-gray-900" />
+            </div>
+            <div class="sm:col-span-3">
+                <label class="mb-1 block text-xs font-medium text-gray-600">Name *</label>
+                <input type="text" name="name" value="{{ old('name') }}" required maxlength="80" placeholder="Euro" class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="mb-1 block text-xs font-medium text-gray-600">Symbol</label>
+                <input type="text" name="symbol" value="{{ old('symbol') }}" maxlength="10" placeholder="€" class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900" />
+            </div>
+            <div class="sm:col-span-2">
+                <label class="mb-1 block text-xs font-medium text-gray-600">Rate (1 = X default)</label>
+                <input type="number" step="0.000001" min="0.000001" name="exchange_rate" value="{{ old('exchange_rate', 1) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm dark:border-gray-700 dark:bg-gray-900" />
+            </div>
+            <div class="sm:col-span-3 flex h-10 items-center justify-end gap-3">
+                <label class="inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
+                    <input type="checkbox" name="is_default" value="1" class="rounded border-gray-300" />
+                    Default
+                </label>
+                <button type="submit" class="inline-flex h-10 items-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 whitespace-nowrap">+ Add Currency</button>
+            </div>
+        </form>
 
         <div class="overflow-x-auto">
             <table class="w-full text-left text-sm">

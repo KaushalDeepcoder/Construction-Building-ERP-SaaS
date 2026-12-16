@@ -21,6 +21,7 @@ class Purchase extends Model
         'supplier_id',
         'warehouse_id',
         'site_id',
+        'generated_order_id',
         'purchase_date',
         'subtotal',
         'other_charges',
@@ -61,6 +62,11 @@ class Purchase extends Model
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    public function generatedOrder(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'generated_order_id');
     }
 
     public function items(): HasMany

@@ -147,14 +147,33 @@ class SettingsController extends Controller
         $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
         $validated = $request->validated();
 
+        if (! empty($validated['currency_id'])) {
+            $currencyId = (int) $validated['currency_id'];
+        } else {
+            $code = strtoupper(trim((string) $validated['code']));
+            $name = trim((string) $validated['name']);
+            $symbol = trim((string) ($validated['symbol'] ?? '')) ?: $code;
+
+            $currency = Currency::query()->updateOrCreate(
+                ['code' => $code],
+                [
+                    'name' => $name,
+                    'symbol' => $symbol,
+                    'decimal_places' => 2,
+                    'is_active' => true,
+                ]
+            );
+            $currencyId = $currency->id;
+        }
+
         $currencyService->enableCurrency(
             $company,
-            (int) $validated['currency_id'],
+            $currencyId,
             (float) ($validated['exchange_rate'] ?? 1.0),
             (bool) ($validated['is_default'] ?? false)
         );
 
-        return back()->with('status', 'Currency enabled for company.');
+        return back()->with('status', 'Currency saved for company.');
     }
 
     public function setDefaultCurrency(

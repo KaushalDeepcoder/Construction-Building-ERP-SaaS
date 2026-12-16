@@ -61,6 +61,12 @@ class ResolveCompanyContext
 
         app(CompanyContext::class)->setCompany($selectedCompany);
 
+        $tz = trim((string) ($selectedCompany->timezone ?? ''));
+        if ($tz !== '' && in_array($tz, timezone_identifiers_list(), true)) {
+            config(['app.timezone' => $tz]);
+            date_default_timezone_set($tz);
+        }
+
         return $next($request);
     }
 

@@ -38,6 +38,8 @@ class Order extends Model
         'vat_percent',
         'total_vat',
         'grand_total',
+        'currency',
+        'exchange_rate',
         'product_status',
         'note',
         'rejected_note',
@@ -56,6 +58,7 @@ class Order extends Model
             'vat_percent' => 'decimal:2',
             'total_vat' => 'decimal:2',
             'grand_total' => 'decimal:2',
+            'exchange_rate' => 'decimal:6',
             'product_status' => 'array',
         ];
     }
@@ -68,6 +71,18 @@ class Order extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function generatedPurchase(): BelongsTo
+    {
+        return $this->belongsTo(Purchase::class, 'generated_purchase_id');
+    }
+
+    public function toDefaultAmount(float $amount): float
+    {
+        $rate = (float) ($this->exchange_rate ?: 1.0);
+
+        return round($amount * $rate, 2);
     }
 
     public function siteManager(): BelongsTo

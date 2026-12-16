@@ -5,6 +5,7 @@ import "flatpickr/dist/flatpickr.min.css";
 import "./bootstrap";
 import initCharts from "./components/chart";
 import { initConfirmations } from "./components/confirmation";
+import { initDatePickers } from "./components/date-picker";
 import { initImageLightbox } from "./components/image-lightbox";
 import { initImagePreviews } from "./components/image-preview";
 import { initMultiSelects } from "./components/multi-select";
@@ -17,6 +18,7 @@ import registerUi from "./ui";
 window.Alpine = Alpine;
 window.createPopper = createPopper;
 window.flatpickr = flatpickr;
+window.initDatePickers = initDatePickers;
 
 registerLayoutStores(Alpine);
 
@@ -95,6 +97,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initImagePreviews();
     initImageLightbox();
     initConfirmations();
+    initDatePickers();
     initMultiSelects();
     initPermissionMatrix();
     initProductMaterialRows();
