@@ -63,6 +63,8 @@ class TenantProvisioningService
                 'is_default' => true,
             ]);
 
+            app(CurrencyService::class)->ensureCompanyHasDefaultCurrency($defaultCompany, 'USD');
+
             $adminRole = app(\App\Services\Authorization\RoleService::class)->seedDefaultCompanyRoles($defaultCompany, $createdByUserId);
 
             if (! empty($data['admin_email'])) {

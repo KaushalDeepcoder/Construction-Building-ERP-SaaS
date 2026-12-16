@@ -28,7 +28,7 @@ class CategoryController extends Controller
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'description' => ['nullable', 'string', 'max:500'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
         $slug = Str::slug($validated['name']);
@@ -40,11 +40,44 @@ class CategoryController extends Controller
         Category::create([
             'name' => $validated['name'],
             'slug' => $slug,
-            'description' => $validated['description'] ?? null,
-            'is_active' => true,
+            'is_active' => $request->boolean('is_active', true),
         ]);
 
         return back()->with('status', 'Category created.');
+    }
+
+    public function edit(Category $category): View
+    {
+        return view('company.categories.edit', compact('category'));
+    }
+
+    public function update(Request $request, Category $category, TenantContext $context): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $slug = Str::slug($validated['name']);
+        $request->merge(['slug' => $slug]);
+        $request->validate([
+            'slug' => [Rule::unique('categories', 'slug')->where('tenant_id', $context->getTenantId())->ignore($category->id)],
+        ]);
+
+        $category->update([
+            'name' => $validated['name'],
+            'slug' => $slug,
+            'is_active' => $request->boolean('is_active'),
+        ]);
+
+        return redirect()->route('company.categories.index')->with('status', 'Category updated.');
+    }
+
+    public function toggleStatus(Category $category): RedirectResponse
+    {
+        $category->update(['is_active' => ! $category->is_active]);
+
+        return back()->with('status', 'Category status updated.');
     }
 
     public function destroy(Category $category): RedirectResponse

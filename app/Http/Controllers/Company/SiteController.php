@@ -2,144 +2,232 @@
 
 namespace App\Http\Controllers\Company;
 
+use App\Enums\SiteType;
 use App\Http\Controllers\Controller;
-use App\Models\Customer;
+use App\Http\Requests\Company\StoreSiteRequest;
+use App\Http\Requests\Company\UpdateSiteRequest;
+use App\Models\Company;
 use App\Models\Site;
-use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\CompanyContext;
+use App\Services\CurrencyService;
 use App\Services\PlanLimitService;
+use App\Services\SiteService;
 use App\Services\TenantContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class SiteController extends Controller
 {
-    public function index(Request $request): View
-    {
-        $query = Site::query()->with(['manager', 'managers', 'customer']);
+    public function index(
+        Request $request,
+        TenantContext $context,
+        CompanyContext $companyContext,
+        SiteService $siteService
+    ): View {
+        $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
+
+        $query = Site::query()->with(['manager', 'managers', 'customer', 'customers', 'company']);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(fn ($q) => $q
                 ->where('name', 'like', "%{$search}%")
                 ->orWhere('code', 'like', "%{$search}%")
-                ->orWhere('location', 'like', "%{$search}%"));
+                ->orWhere('location', 'like', "%{$search}%")
+                ->orWhere('work_type', 'like', "%{$search}%"));
         }
+
         if ($status = $request->input('status')) {
             $query->where('status', $status);
         }
-        if ($customerId = $request->input('customer_id')) {
-            $query->where('customer_id', $customerId);
+
+        if ($type = $request->input('type')) {
+            $query->where('type', $type);
         }
 
-        $sites = $query->latest()->paginate(15)->withQueryString();
+        if ($workType = trim((string) $request->input('work_type'))) {
+            $query->where('work_type', 'like', "%{$workType}%");
+        }
 
-        return view('company.sites.index', compact('sites'));
+        if ($customerId = $request->input('customer_id')) {
+            $query->where(function ($q) use ($customerId): void {
+                $q->where('customer_id', $customerId)
+                    ->orWhereHas('customers', fn ($cq) => $cq->where('customers.id', $customerId));
+            });
+        }
+
+        if ($supervisorId = $request->input('supervisor_id')) {
+            $query->where(function ($q) use ($supervisorId): void {
+                $q->where('manager_id', $supervisorId)
+                    ->orWhereHas('managers', fn ($mq) => $mq->where('users.id', $supervisorId));
+            });
+        }
+
+        if ($from = $request->input('start_date_from')) {
+            $query->whereDate('start_date', '>=', $from);
+        }
+
+        if ($to = $request->input('start_date_to')) {
+            $query->whereDate('start_date', '<=', $to);
+        }
+
+        $sortField = in_array($request->input('sort'), [
+            'code', 'name', 'location', 'start_date', 'expected_end_date', 'estimated_budget', 'status', 'created_at', 'id',
+        ], true)
+            ? (string) $request->input('sort')
+            : 'id';
+        $sortDir = $request->input('direction') === 'asc' ? 'asc' : 'desc';
+        $perPage = in_array((int) $request->input('per_page'), [10, 15, 25, 50], true)
+            ? (int) $request->input('per_page')
+            : 15;
+
+        $sites = $query->orderBy($sortField, $sortDir)->paginate($perPage)->withQueryString();
+        $customers = $siteService->eligibleCustomers($company);
+        $supervisors = $siteService->eligibleSupervisors($company);
+        $siteTypes = SiteType::options();
+
+        return view('company.sites.index', compact(
+            'sites',
+            'customers',
+            'supervisors',
+            'siteTypes',
+            'sortField',
+            'sortDir'
+        ));
     }
 
-    public function create(TenantContext $context): View
-    {
-        $managers = User::query()->where('tenant_id', $context->getTenantId())->where('status', 'active')->orderBy('name')->get();
-        $customers = Customer::query()->where('is_active', true)->orderBy('name')->get();
+    public function create(
+        TenantContext $context,
+        CompanyContext $companyContext,
+        SiteService $siteService,
+        CurrencyService $currencyService
+    ): View {
+        $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
+        $managers = $siteService->eligibleSupervisors($company);
+        $customers = $siteService->eligibleCustomers($company);
         $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
+        $enabledCurrencies = $currencyService->enabledForCompany($company);
+        $defaultCurrencyCode = $company->default_currency_code ?? ($enabledCurrencies->first()?->currency?->code ?? 'USD');
+        $siteTypes = SiteType::options();
 
-        return view('company.sites.create', compact('managers', 'customers', 'warehouses'));
+        return view('company.sites.create', compact(
+            'managers',
+            'customers',
+            'warehouses',
+            'enabledCurrencies',
+            'defaultCurrencyCode',
+            'siteTypes'
+        ));
     }
 
-    public function store(Request $request, TenantContext $context, CompanyContext $companyContext, PlanLimitService $limits): RedirectResponse
-    {
+    public function store(
+        StoreSiteRequest $request,
+        TenantContext $context,
+        CompanyContext $companyContext,
+        PlanLimitService $limits,
+        SiteService $siteService
+    ): RedirectResponse {
         $tenant = $context->getTenant();
         $limits->assertCanCreateSite($tenant);
 
-        $validated = $this->validateSite($request, $tenant->id);
+        $company = $this->resolveActiveCompany($tenant->id, $companyContext);
+        $validated = $request->validated();
+
+        $customerIds = $validated['customer_ids'] ?? [];
         $supervisorIds = $validated['supervisor_ids'] ?? [];
-        unset($validated['supervisor_ids']);
+        unset($validated['customer_ids'], $validated['supervisor_ids']);
 
-        if (empty($validated['manager_id']) && ! empty($supervisorIds)) {
-            $validated['manager_id'] = $supervisorIds[0];
-        }
-
-        $site = Site::create($validated);
-
-        if (! empty($supervisorIds)) {
-            $syncData = collect($supervisorIds)->mapWithKeys(fn ($uid) => [
-                (int) $uid => ['tenant_id' => $tenant->id, 'company_id' => $companyContext->getCompanyId()],
-            ])->all();
-            $site->managers()->sync($syncData);
-        }
+        $siteService->createSite($company, $validated, $customerIds, $supervisorIds);
 
         return redirect()->route('company.sites.index')->with('status', 'Site created successfully.');
     }
 
-    public function edit(Site $site, TenantContext $context): View
+    public function show(Site $site): View
     {
-        $managers = User::query()->where('tenant_id', $context->getTenantId())->where('status', 'active')->orderBy('name')->get();
-        $customers = Customer::query()->where('is_active', true)->orderBy('name')->get();
-        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
+        $site->load([
+            'company',
+            'customer',
+            'customers',
+            'manager',
+            'managers',
+            'warehouses',
+            'budgets',
+        ]);
 
-        return view('company.sites.edit', compact('site', 'managers', 'customers', 'warehouses'));
+        return view('company.sites.show', compact('site'));
     }
 
-    public function update(Request $request, Site $site, TenantContext $context, CompanyContext $companyContext): RedirectResponse
-    {
-        $validated = $this->validateSite($request, $context->getTenantId(), $site->id);
-        $supervisorIds = $validated['supervisor_ids'] ?? null;
-        unset($validated['supervisor_ids']);
+    public function edit(
+        Site $site,
+        TenantContext $context,
+        CompanyContext $companyContext,
+        SiteService $siteService,
+        CurrencyService $currencyService
+    ): View {
+        $site->load(['customers', 'managers']);
+        $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
+        $managers = $siteService->eligibleSupervisors($company);
+        $customers = $siteService->eligibleCustomers($company);
+        $warehouses = Warehouse::query()->where('is_active', true)->orderBy('name')->get();
+        $enabledCurrencies = $currencyService->enabledForCompany($company);
+        $defaultCurrencyCode = $site->budget_currency_code
+            ?? $company->default_currency_code
+            ?? ($enabledCurrencies->first()?->currency?->code ?? 'USD');
+        $siteTypes = SiteType::options();
 
-        if ($supervisorIds !== null) {
-            if (empty($validated['manager_id']) && ! empty($supervisorIds)) {
-                $validated['manager_id'] = $supervisorIds[0];
-            }
-            $syncData = collect($supervisorIds)->mapWithKeys(fn ($uid) => [
-                (int) $uid => ['tenant_id' => $context->getTenantId(), 'company_id' => $companyContext->getCompanyId()],
-            ])->all();
-            $site->managers()->sync($syncData);
-        }
+        return view('company.sites.edit', compact(
+            'site',
+            'managers',
+            'customers',
+            'warehouses',
+            'enabledCurrencies',
+            'defaultCurrencyCode',
+            'siteTypes'
+        ));
+    }
 
-        $site->update($validated);
+    public function update(
+        UpdateSiteRequest $request,
+        Site $site,
+        TenantContext $context,
+        CompanyContext $companyContext,
+        SiteService $siteService
+    ): RedirectResponse {
+        $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
+        $validated = $request->validated();
+
+        $customerIds = $request->has('customer_ids') ? ($validated['customer_ids'] ?? []) : null;
+        $supervisorIds = $request->has('supervisor_ids') ? ($validated['supervisor_ids'] ?? []) : null;
+        unset($validated['customer_ids'], $validated['supervisor_ids']);
+
+        $siteService->updateSite($site, $company, $validated, $customerIds, $supervisorIds);
 
         return redirect()->route('company.sites.index')->with('status', 'Site updated successfully.');
     }
 
-    public function destroy(Site $site): RedirectResponse
+    public function destroy(Site $site, SiteService $siteService): RedirectResponse
     {
+        if ($blocker = $siteService->deletionBlocker($site)) {
+            return back()->withErrors(['site' => $blocker]);
+        }
+
         $site->delete();
 
         return redirect()->route('company.sites.index')->with('status', 'Site deleted.');
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    private function validateSite(Request $request, int $tenantId, ?int $ignoreId = null): array
+    private function resolveActiveCompany(int $tenantId, CompanyContext $companyContext): Company
     {
-        return $request->validate([
-            'code' => ['required', 'string', 'max:50', Rule::unique('sites', 'code')->where('tenant_id', $tenantId)->ignore($ignoreId)],
-            'name' => ['required', 'string', 'max:191'],
-            'location' => ['nullable', 'string', 'max:255'],
-            'nearby_store' => ['nullable', 'string', 'max:100'],
-            'client_name' => ['nullable', 'string', 'max:191'],
-            'manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
-            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
-            'supervisor_ids' => ['nullable', 'array'],
-            'supervisor_ids.*' => ['integer', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
-            'start_date' => ['nullable', 'date'],
-            'expected_end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
-            'estimated_budget' => ['required', 'numeric', 'min:0'],
-            'type' => ['nullable', 'string', 'max:50'],
-            'work_type' => ['nullable', 'string', 'max:100'],
-            'address' => ['nullable', 'string', 'max:1000'],
-            'city' => ['nullable', 'string', 'max:100'],
-            'state' => ['nullable', 'string', 'max:100'],
-            'zip_code' => ['nullable', 'string', 'max:30'],
-            'country' => ['nullable', 'string', 'max:100'],
-            'contact_person' => ['nullable', 'string', 'max:191'],
-            'contact_email' => ['nullable', 'email', 'max:191'],
-            'contact_phone' => ['nullable', 'string', 'max:50'],
-            'status' => ['required', Rule::in(['planned', 'active', 'on_hold', 'completed', 'cancelled'])],
-            'description' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $company = $companyContext->getCompany();
+        if ($company && (int) $company->tenant_id === $tenantId) {
+            return $company;
+        }
+
+        return Company::query()
+            ->where('tenant_id', $tenantId)
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->firstOrFail();
     }
 }

@@ -24,11 +24,45 @@ class UnitController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             'short_name' => ['required', 'string', 'max:30', Rule::unique('units', 'short_name')->where('tenant_id', $context->getTenantId())],
+            'is_active' => ['nullable', 'boolean'],
         ]);
 
-        Unit::create($validated + ['is_active' => true]);
+        Unit::create([
+            'name' => $validated['name'],
+            'short_name' => $validated['short_name'],
+            'is_active' => $request->boolean('is_active', true),
+        ]);
 
         return back()->with('status', 'Unit created.');
+    }
+
+    public function edit(Unit $unit): View
+    {
+        return view('company.units.edit', compact('unit'));
+    }
+
+    public function update(Request $request, Unit $unit, TenantContext $context): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'short_name' => ['required', 'string', 'max:30', Rule::unique('units', 'short_name')->where('tenant_id', $context->getTenantId())->ignore($unit->id)],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
+
+        $unit->update([
+            'name' => $validated['name'],
+            'short_name' => $validated['short_name'],
+            'is_active' => $request->boolean('is_active'),
+        ]);
+
+        return redirect()->route('company.units.index')->with('status', 'Unit updated.');
+    }
+
+    public function toggleStatus(Unit $unit): RedirectResponse
+    {
+        $unit->update(['is_active' => ! $unit->is_active]);
+
+        return back()->with('status', 'Unit status updated.');
     }
 
     public function destroy(Unit $unit): RedirectResponse

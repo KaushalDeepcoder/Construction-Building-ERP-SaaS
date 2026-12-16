@@ -175,20 +175,20 @@ class PhaseBMasterDataTest extends TestCase
         $this->actingAs($user)
             ->get(route('company.products.create'))
             ->assertOk()
-            ->assertSee('Product Images')
-            ->assertSee('Stock Management (Store-Wise)')
-            ->assertSee('Purchase Unit')
+            ->assertSee('Product Image')
+            ->assertSee('Price')
+            ->assertSee('Unit (Stock)')
             ->assertSee('Conversion Rate');
 
         $this->actingAs($user)
             ->get(route('company.sites.create'))
             ->assertOk()
-            ->assertSee('Nearby Store')
-            ->assertSee('Estimated Budget')
-            ->assertSee('Contact Person');
+            ->assertSee('Site Code')
+            ->assertSee('Site Name')
+            ->assertSee('Estimated Budget');
 
-        $this->actingAs($user)->get(route('company.materials.create'))->assertOk()->assertSee('Add Material');
-        $this->actingAs($user)->get(route('company.customers.create'))->assertOk()->assertSee('Tax / TIN Number');
-        $this->actingAs($user)->get(route('company.suppliers.create'))->assertOk()->assertSee('Supplier Type');
+        $this->actingAs($user)->get(route('company.products.create'))->assertOk()->assertSee('Add Product');
+        $this->actingAs($user)->get(route('company.customers.create'))->assertOk()->assertSee('Opening Balance');
+        $this->actingAs($user)->get(route('company.suppliers.create'))->assertOk()->assertSee('Add Supplier');
     }
 }

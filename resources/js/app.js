@@ -5,10 +5,13 @@ import "flatpickr/dist/flatpickr.min.css";
 import "./bootstrap";
 import initCharts from "./components/chart";
 import { initConfirmations } from "./components/confirmation";
+import { initImageLightbox } from "./components/image-lightbox";
 import { initImagePreviews } from "./components/image-preview";
+import { initMultiSelects } from "./components/multi-select";
 import { registerLayoutStores } from "./components/store-init";
 import { initProductMaterialRows } from "./modules/products/form";
 import { initPermissionMatrix } from "./modules/roles/permissions";
+import { initSiteBudgetCurrency } from "./modules/sites/budget-currency";
 import registerUi from "./ui";
 
 window.Alpine = Alpine;
@@ -90,9 +93,12 @@ Alpine.start();
 // Initialize components on DOM ready
 document.addEventListener("DOMContentLoaded", () => {
     initImagePreviews();
+    initImageLightbox();
     initConfirmations();
+    initMultiSelects();
     initPermissionMatrix();
     initProductMaterialRows();
+    initSiteBudgetCurrency();
     // Map imports
     if (document.querySelector("#mapOne")) {
         import("./components/maps/world-map").then((module) => module.initMap());

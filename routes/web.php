@@ -10,7 +10,6 @@ use App\Http\Controllers\Company\CustomerController as CompanyCustomerController
 use App\Http\Controllers\Company\DashboardController as CompanyDashboardController;
 use App\Http\Controllers\Company\ErpPaymentController as CompanyErpPaymentController;
 use App\Http\Controllers\Company\ExpenseController as CompanyExpenseController;
-use App\Http\Controllers\Company\InventoryController as CompanyInventoryController;
 use App\Http\Controllers\Company\MaterialController as CompanyMaterialController;
 use App\Http\Controllers\Company\OrderController as CompanyOrderController;
 use App\Http\Controllers\Company\OrderReturnController as CompanyOrderReturnController;
@@ -142,6 +141,18 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
             Route::put('/settings', [CompanySettingsController::class, 'update'])
                 ->middleware('permission:settings.edit')
                 ->name('settings.update');
+            Route::post('/settings/currencies', [CompanySettingsController::class, 'enableCurrency'])
+                ->middleware('permission:settings.edit')
+                ->name('settings.currencies.enable');
+            Route::patch('/settings/currencies/{currency}/default', [CompanySettingsController::class, 'setDefaultCurrency'])
+                ->middleware('permission:settings.edit')
+                ->name('settings.currencies.default');
+            Route::patch('/settings/currencies/{currency}/rate', [CompanySettingsController::class, 'updateCurrencyRate'])
+                ->middleware('permission:settings.edit')
+                ->name('settings.currencies.rate');
+            Route::delete('/settings/currencies/{currency}', [CompanySettingsController::class, 'disableCurrency'])
+                ->middleware('permission:settings.edit')
+                ->name('settings.currencies.disable');
 
             Route::get('/billing', [CompanyBillingController::class, 'index'])->name('billing.index');
             Route::post('/billing/subscribe', [CompanyBillingController::class, 'subscribe'])->name('billing.subscribe');
@@ -177,6 +188,7 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
                 Route::get('sites', [CompanySiteController::class, 'index'])->middleware('permission:sites.view')->name('sites.index');
                 Route::get('sites/create', [CompanySiteController::class, 'create'])->middleware('permission:sites.create')->name('sites.create');
                 Route::post('sites', [CompanySiteController::class, 'store'])->middleware('permission:sites.create')->name('sites.store');
+                Route::get('sites/{site}', [CompanySiteController::class, 'show'])->middleware('permission:sites.view')->name('sites.show');
                 Route::get('sites/{site}/edit', [CompanySiteController::class, 'edit'])->middleware('permission:sites.edit')->name('sites.edit');
                 Route::put('sites/{site}', [CompanySiteController::class, 'update'])->middleware('permission:sites.edit')->name('sites.update');
                 Route::delete('sites/{site}', [CompanySiteController::class, 'destroy'])->middleware('permission:sites.delete')->name('sites.destroy');
@@ -186,8 +198,10 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
                 Route::get('customers', [CompanyCustomerController::class, 'index'])->middleware('permission:customers.view')->name('customers.index');
                 Route::get('customers/create', [CompanyCustomerController::class, 'create'])->middleware('permission:customers.create')->name('customers.create');
                 Route::post('customers', [CompanyCustomerController::class, 'store'])->middleware('permission:customers.create')->name('customers.store');
+                Route::get('customers/{customer}', [CompanyCustomerController::class, 'show'])->middleware('permission:customers.view')->name('customers.show');
                 Route::get('customers/{customer}/edit', [CompanyCustomerController::class, 'edit'])->middleware('permission:customers.edit')->name('customers.edit');
                 Route::put('customers/{customer}', [CompanyCustomerController::class, 'update'])->middleware('permission:customers.edit')->name('customers.update');
+                Route::patch('customers/{customer}/toggle-status', [CompanyCustomerController::class, 'toggleStatus'])->middleware('permission:customers.edit')->name('customers.toggle-status');
                 Route::delete('customers/{customer}', [CompanyCustomerController::class, 'destroy'])->middleware('permission:customers.delete')->name('customers.destroy');
             });
 
@@ -195,18 +209,26 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
                 Route::get('suppliers', [CompanySupplierController::class, 'index'])->middleware('permission:suppliers.view')->name('suppliers.index');
                 Route::get('suppliers/create', [CompanySupplierController::class, 'create'])->middleware('permission:suppliers.create')->name('suppliers.create');
                 Route::post('suppliers', [CompanySupplierController::class, 'store'])->middleware('permission:suppliers.create')->name('suppliers.store');
+                Route::get('suppliers/{supplier}', [CompanySupplierController::class, 'show'])->middleware('permission:suppliers.view')->name('suppliers.show');
                 Route::get('suppliers/{supplier}/edit', [CompanySupplierController::class, 'edit'])->middleware('permission:suppliers.edit')->name('suppliers.edit');
                 Route::put('suppliers/{supplier}', [CompanySupplierController::class, 'update'])->middleware('permission:suppliers.edit')->name('suppliers.update');
+                Route::patch('suppliers/{supplier}/toggle-status', [CompanySupplierController::class, 'toggleStatus'])->middleware('permission:suppliers.edit')->name('suppliers.toggle-status');
                 Route::delete('suppliers/{supplier}', [CompanySupplierController::class, 'destroy'])->middleware('permission:suppliers.delete')->name('suppliers.destroy');
             });
 
             Route::middleware('module:products')->group(function () {
                 Route::get('categories', [CompanyCategoryController::class, 'index'])->middleware('permission:categories.view')->name('categories.index');
                 Route::post('categories', [CompanyCategoryController::class, 'store'])->middleware('permission:categories.create')->name('categories.store');
+                Route::get('categories/{category}/edit', [CompanyCategoryController::class, 'edit'])->middleware('permission:categories.edit')->name('categories.edit');
+                Route::put('categories/{category}', [CompanyCategoryController::class, 'update'])->middleware('permission:categories.edit')->name('categories.update');
+                Route::patch('categories/{category}/toggle-status', [CompanyCategoryController::class, 'toggleStatus'])->middleware('permission:categories.edit')->name('categories.toggle-status');
                 Route::delete('categories/{category}', [CompanyCategoryController::class, 'destroy'])->middleware('permission:categories.delete')->name('categories.destroy');
 
                 Route::get('units', [CompanyUnitController::class, 'index'])->middleware('permission:units.view')->name('units.index');
                 Route::post('units', [CompanyUnitController::class, 'store'])->middleware('permission:units.create')->name('units.store');
+                Route::get('units/{unit}/edit', [CompanyUnitController::class, 'edit'])->middleware('permission:units.edit')->name('units.edit');
+                Route::put('units/{unit}', [CompanyUnitController::class, 'update'])->middleware('permission:units.edit')->name('units.update');
+                Route::patch('units/{unit}/toggle-status', [CompanyUnitController::class, 'toggleStatus'])->middleware('permission:units.edit')->name('units.toggle-status');
                 Route::delete('units/{unit}', [CompanyUnitController::class, 'destroy'])->middleware('permission:units.delete')->name('units.destroy');
 
                 Route::get('products', [CompanyProductController::class, 'index'])->middleware('permission:products.view')->name('products.index');
@@ -232,8 +254,6 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
             });
 
             Route::middleware('module:inventory')->group(function () {
-                Route::get('inventory', [CompanyInventoryController::class, 'index'])->middleware('permission:inventory.view')->name('inventory.index');
-                Route::post('inventory/adjust', [CompanyInventoryController::class, 'adjust'])->middleware('permission:inventory.edit')->name('inventory.adjust');
                 Route::get('warehouse-transfers', [CompanyWarehouseTransferController::class, 'index'])->middleware('permission:inventory.view')->name('warehouse-transfers.index');
                 Route::post('warehouse-transfers', [CompanyWarehouseTransferController::class, 'store'])->middleware('permission:inventory.edit')->name('warehouse-transfers.store');
             });

@@ -58,13 +58,18 @@ class ProductController extends Controller
         $validated['item_type'] = $validated['item_type'] ?? 'product';
         $validated['conversion_rate'] = $validated['conversion_rate'] ?? 1;
         $validated['store'] = $validated['store'] ?? 'both';
+        if (array_key_exists('price', $validated) && $validated['price'] !== null) {
+            $validated['purchase_price'] = $validated['purchase_price'] ?? $validated['price'];
+            $validated['selling_price'] = $validated['selling_price'] ?? $validated['price'];
+        }
+        unset($validated['price']);
         $validated['purchase_price'] = $validated['purchase_price'] ?? 0;
         $validated['selling_price'] = $validated['selling_price'] ?? 0;
         $validated['reorder_level'] = $validated['reorder_level'] ?? 0;
 
         $materials = $validated['materials'] ?? [];
         $storeStocks = $validated['store_stocks'] ?? [];
-        unset($validated['materials'], $validated['store_stocks'], $validated['images']);
+        unset($validated['materials'], $validated['store_stocks'], $validated['images'], $validated['image']);
 
         $validated['store_stock_settings'] = $this->buildStoreStockSettings($storeStocks);
         if (! empty($storeStocks)) {
@@ -99,9 +104,14 @@ class ProductController extends Controller
         $validated = $this->validateProduct($request, $context->getTenantId(), $product->id);
         $validated['sku'] = ! empty($validated['sku']) ? $validated['sku'] : $product->sku;
         $validated['is_active'] = $request->boolean('is_active');
+        if (array_key_exists('price', $validated) && $validated['price'] !== null) {
+            $validated['purchase_price'] = $validated['purchase_price'] ?? $validated['price'];
+            $validated['selling_price'] = $validated['selling_price'] ?? $validated['price'];
+        }
+        unset($validated['price']);
         $materials = $validated['materials'] ?? null;
         $storeStocks = $validated['store_stocks'] ?? [];
-        unset($validated['materials'], $validated['store_stocks'], $validated['images']);
+        unset($validated['materials'], $validated['store_stocks'], $validated['images'], $validated['image']);
 
         if (! empty($storeStocks)) {
             $validated['store_stock_settings'] = $this->buildStoreStockSettings($storeStocks);
@@ -207,6 +217,25 @@ class ProductController extends Controller
 
     private function storeUploadedImages(Request $request, Product $product, int $tenantId, ?int $companyId): void
     {
+        if ($request->hasFile('image') && $request->file('image')->isValid()) {
+            foreach ($product->images as $existing) {
+                Storage::disk('public')->delete($existing->image_path);
+                $existing->delete();
+            }
+
+            $path = $request->file('image')->store("tenants/{$tenantId}/products/{$product->id}", 'public');
+            ProductImage::create([
+                'tenant_id' => $tenantId,
+                'company_id' => $companyId,
+                'product_id' => $product->id,
+                'image_path' => $path,
+                'is_primary' => true,
+                'sort_order' => 1,
+            ]);
+
+            return;
+        }
+
         if (! $request->hasFile('images')) {
             return;
         }
@@ -244,6 +273,7 @@ class ProductController extends Controller
             'conversion_rate' => ['nullable', 'numeric', 'min:0.0001'],
             'store' => ['nullable', 'string', 'max:50'],
             'store_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
+            'price' => ['nullable', 'numeric', 'min:0'],
             'purchase_price' => ['nullable', 'numeric', 'min:0'],
             'selling_price' => ['nullable', 'numeric', 'min:0'],
             'reorder_level' => ['nullable', 'numeric', 'min:0'],
@@ -253,6 +283,7 @@ class ProductController extends Controller
             'store_stocks.*.low_stock_threshold' => ['nullable', 'integer', 'min:0'],
             'available_qty' => ['nullable', 'numeric', 'min:0'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'image' => ['nullable', 'image', 'max:2048'],
             'images' => ['nullable', 'array'],
             'images.*' => ['image', 'max:2048'],
             'materials' => ['nullable', 'array'],

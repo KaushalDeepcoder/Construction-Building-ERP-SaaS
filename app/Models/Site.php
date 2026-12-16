@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToTenant;
+use App\Support\Money;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -27,7 +28,9 @@ class Site extends Model
         'customer_id',
         'start_date',
         'expected_end_date',
+        'expected_delivery_date',
         'estimated_budget',
+        'budget_currency_code',
         'type',
         'work_type',
         'address',
@@ -47,6 +50,7 @@ class Site extends Model
         return [
             'start_date' => 'date',
             'expected_end_date' => 'date',
+            'expected_delivery_date' => 'date',
             'estimated_budget' => 'decimal:2',
         ];
     }
@@ -63,9 +67,21 @@ class Site extends Model
             ->withTimestamps();
     }
 
+    public function supervisors(): BelongsToMany
+    {
+        return $this->managers();
+    }
+
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function customers(): BelongsToMany
+    {
+        return $this->belongsToMany(Customer::class, 'site_customer')
+            ->withPivot(['tenant_id', 'company_id'])
+            ->withTimestamps();
     }
 
     public function warehouses(): HasMany
@@ -76,5 +92,25 @@ class Site extends Model
     public function budgets(): HasMany
     {
         return $this->hasMany(SiteBudget::class);
+    }
+
+    public function purchases(): HasMany
+    {
+        return $this->hasMany(Purchase::class);
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(Expense::class);
+    }
+
+    public function formattedBudget(): string
+    {
+        return Money::format($this->estimated_budget, $this->budget_currency_code, $this->company);
     }
 }

@@ -91,7 +91,6 @@ class Phase8BatchAMastersTest extends TestCase
         $this->actingAs($adminA)->post('/app/roles', ['name' => 'Project Auditor'])->assertRedirect();
 
         $this->actingAs($adminA)->get('/app/dashboard')->assertStatus(200)->assertSee('Alpha Villa');
-        $this->actingAs($adminA)->get('/app/inventory')->assertStatus(200);
         $this->actingAs($adminA)->get('/app/roles')->assertStatus(200)->assertSee('Project Auditor');
     }
 }

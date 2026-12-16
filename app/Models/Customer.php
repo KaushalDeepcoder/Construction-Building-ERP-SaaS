@@ -6,6 +6,7 @@ use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
@@ -37,8 +38,25 @@ class Customer extends Model
         ];
     }
 
-    public function sites(): HasMany
+    public function sites(): BelongsToMany
     {
-        return $this->hasMany(Site::class);
+        return $this->belongsToMany(Site::class, 'site_customer')
+            ->withPivot(['tenant_id', 'company_id'])
+            ->withTimestamps();
+    }
+
+    public function primarySites(): HasMany
+    {
+        return $this->hasMany(Site::class, 'customer_id');
+    }
+
+    public function orders(): HasMany
+    {
+        return $this->hasMany(Order::class);
+    }
+
+    public function salesInvoices(): HasMany
+    {
+        return $this->hasMany(SalesInvoice::class);
     }
 }

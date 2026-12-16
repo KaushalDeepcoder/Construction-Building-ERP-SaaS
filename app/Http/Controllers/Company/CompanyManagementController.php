@@ -80,6 +80,7 @@ class CompanyManagementController extends Controller
         ]);
 
         $adminRole = app(\App\Services\Authorization\RoleService::class)->seedDefaultCompanyRoles($company, $request->user()?->id);
+        app(\App\Services\CurrencyService::class)->ensureCompanyHasDefaultCurrency($company, 'USD');
 
         // Attach creator to the new company with Company Admin role
         $request->user()->companies()->syncWithoutDetaching([

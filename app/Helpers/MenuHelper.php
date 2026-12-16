@@ -30,15 +30,11 @@ class MenuHelper
             ['icon' => 'user-profile', 'name' => 'Suppliers', 'path' => '/app/suppliers', 'permission' => 'suppliers.view', 'module' => 'suppliers'],
             [
                 'icon' => 'tables',
-                'name' => 'Catalog & Stock',
+                'name' => 'Products',
                 'subItems' => [
                     ['name' => 'Products', 'path' => '/app/products', 'permission' => 'products.view', 'module' => 'products'],
-                    ['name' => 'Materials', 'path' => '/app/materials', 'permission' => 'materials.view', 'module' => 'products'],
                     ['name' => 'Categories', 'path' => '/app/categories', 'permission' => 'categories.view', 'module' => 'products'],
                     ['name' => 'Units', 'path' => '/app/units', 'permission' => 'units.view', 'module' => 'products'],
-                    ['name' => 'Warehouses', 'path' => '/app/warehouses', 'permission' => 'warehouses.view', 'module' => 'warehouses'],
-                    ['name' => 'Inventory', 'path' => '/app/inventory', 'permission' => 'inventory.view', 'module' => 'inventory'],
-                    ['name' => 'Warehouse Transfers', 'path' => '/app/warehouse-transfers', 'permission' => 'inventory.view', 'module' => 'inventory'],
                 ],
             ],
             [

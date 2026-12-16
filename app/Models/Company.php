@@ -27,6 +27,9 @@ class Company extends Model
         'tin_number',
         'vat_number',
         'vat_percent',
+        'default_currency_code',
+        'timezone',
+        'date_format',
         'bank_name',
         'bank_account_name',
         'account_number',
@@ -35,6 +38,7 @@ class Company extends Model
         'primary_color',
         'status',
         'is_default',
+        'quotation_api_sites',
     ];
 
     protected function casts(): array
@@ -42,6 +46,7 @@ class Company extends Model
         return [
             'vat_percent' => 'decimal:2',
             'is_default' => 'boolean',
+            'quotation_api_sites' => 'boolean',
         ];
     }
 
@@ -67,6 +72,19 @@ class Company extends Model
     public function settings(): HasMany
     {
         return $this->hasMany(CompanySetting::class);
+    }
+
+    public function companyCurrencies(): HasMany
+    {
+        return $this->hasMany(CompanyCurrency::class);
+    }
+
+    public function enabledCurrencies(): BelongsToMany
+    {
+        return $this->belongsToMany(Currency::class, 'company_currencies')
+            ->wherePivot('is_active', true)
+            ->withPivot(['tenant_id', 'exchange_rate', 'is_default', 'is_active'])
+            ->withTimestamps();
     }
 
     public function getSetting(string $key, mixed $default = null, string $group = 'general'): mixed
