@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\Company;
 use App\Models\Customer;
+use App\Models\Expense;
 use App\Models\FinancePayment;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -89,8 +90,8 @@ class PhaseEReportsAnalyticsTest extends TestCase
         SalesInvoice::create(['customer_id' => $cust->id, 'number' => 'INV-R1', 'status' => 'confirmed', 'invoice_date' => now()->toDateString(), 'grand_total' => 1000]);
         FinancePayment::create(['kind' => FinancePayment::KIND_CUSTOMER_RECEIPT, 'number' => 'RCPT/2026/0001', 'payment_date' => now()->toDateString(), 'status' => 'confirmed', 'customer_id' => $cust->id, 'amount' => 600]);
 
-        // Confirmed Site Expense (500) -> P&L = 10000 - (2000 + 1750 + 500) = 5750
-        FinancePayment::create(['kind' => FinancePayment::KIND_EXPENSE_PAYMENT, 'number' => 'EPAY/2026/0001', 'payment_date' => now()->toDateString(), 'status' => 'confirmed', 'site_id' => $site->id, 'amount' => 500]);
+        // Site Expense (500) -> P&L = 10000 - (2000 + 1750 + 500) = 5750
+        Expense::create(['site_id' => $site->id, 'category' => 'Fuel', 'title' => 'Diesel', 'amount' => 500, 'currency' => 'USD', 'exchange_rate' => 1, 'default_amount' => 500, 'base_currency_amount' => 500, 'expense_date' => now()->toDateString(), 'payment_method' => 'cash']);
 
         $svc = app(ErpReportService::class);
         $this->assertEquals(1, $svc->stockReport(['only_low' => true])->total());

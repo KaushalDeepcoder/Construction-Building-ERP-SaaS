@@ -3,6 +3,7 @@
 namespace App\Services\Erp;
 
 use App\Models\CreditDebitNote;
+use App\Models\Expense;
 use App\Models\FinancePayment;
 use App\Models\JournalEntry;
 use App\Models\JournalLine;
@@ -93,6 +94,39 @@ class JournalPostingService
         });
     }
 
+    /**
+     * Drop the entry posted for a source document so it can be re-posted after an edit (or removed on delete).
+     */
+    public function removeFor(string $sourceType, int $sourceId): void
+    {
+        $entryIds = JournalEntry::query()->where('source_type', $sourceType)->where('source_id', $sourceId)->pluck('id');
+        if ($entryIds->isEmpty()) {
+            return;
+        }
+
+        JournalLine::query()->whereIn('journal_entry_id', $entryIds)->delete();
+        JournalEntry::query()->whereKey($entryIds)->delete();
+    }
+
+    public function forExpense(Expense $expense, ?int $userId = null): ?JournalEntry
+    {
+        $amount = $expense->baseAmount();
+        if ($amount <= 0.009) {
+            return null;
+        }
+
+        $moneyLine = match (true) {
+            $expense->usesCashInHand() => ['line_type' => JournalLine::TYPE_CASH, 'reference_id' => $expense->cash_in_hand_id],
+            $expense->usesBank() => ['line_type' => JournalLine::TYPE_BANK, 'reference_id' => $expense->bank_account_id],
+            default => ['line_type' => JournalLine::TYPE_CASH, 'reference_id' => null],
+        };
+
+        return $this->postIfNew('expense', $expense->id, $expense->expense_date->toDateString(), "Expense: {$expense->title}", [
+            ['line_type' => JournalLine::TYPE_EXPENSE, 'reference_id' => $expense->expense_category_id, 'debit' => $amount, 'memo' => $expense->category],
+            $moneyLine + ['credit' => $amount],
+        ], $userId);
+    }
+
     public function forSalesInvoice(SalesInvoice $invoice): ?JournalEntry
     {
         $gross = round((float) $invoice->grand_total, 2);
@@ -123,16 +157,26 @@ class JournalPostingService
     public function forFinancePayment(FinancePayment $payment): ?JournalEntry
     {
         $cashOrBank = $payment->usesCashInHand() ? JournalLine::TYPE_CASH : JournalLine::TYPE_BANK;
+        $moneyAccountId = $payment->bank_account_id ?: $payment->cash_in_hand_id;
         $amount = round((float) $payment->amount, 2);
+        $withheld = round((float) $payment->withholding_vat_amount + (float) $payment->withholding_tax_amount, 2);
+        $settled = $payment->settledAmount();
 
+        if ($settled <= 0.009) {
+            return null;
+        }
+
+        // Party side is cleared by cash + withholding; withholding sits in a tax receivable (customer) or payable (supplier).
         $lines = match ($payment->kind) {
             FinancePayment::KIND_CUSTOMER_RECEIPT => [
-                ['line_type' => $cashOrBank, 'reference_id' => $payment->bank_account_id ?: $payment->cash_in_hand_id, 'debit' => $amount],
-                ['line_type' => JournalLine::TYPE_CUSTOMER, 'reference_id' => $payment->customer_id, 'credit' => $amount],
+                ['line_type' => $cashOrBank, 'reference_id' => $moneyAccountId, 'debit' => $amount],
+                ['line_type' => JournalLine::TYPE_WHT_RECEIVABLE, 'reference_id' => $payment->customer_id, 'debit' => $withheld],
+                ['line_type' => JournalLine::TYPE_CUSTOMER, 'reference_id' => $payment->customer_id, 'credit' => $settled],
             ],
             FinancePayment::KIND_SUPPLIER_PAYMENT => [
-                ['line_type' => JournalLine::TYPE_SUPPLIER, 'reference_id' => $payment->supplier_id, 'debit' => $amount],
-                ['line_type' => $cashOrBank, 'reference_id' => $payment->bank_account_id ?: $payment->cash_in_hand_id, 'credit' => $amount],
+                ['line_type' => JournalLine::TYPE_SUPPLIER, 'reference_id' => $payment->supplier_id, 'debit' => $settled],
+                ['line_type' => $cashOrBank, 'reference_id' => $moneyAccountId, 'credit' => $amount],
+                ['line_type' => JournalLine::TYPE_WHT_PAYABLE, 'reference_id' => $payment->supplier_id, 'credit' => $withheld],
             ],
             FinancePayment::KIND_EXPENSE_PAYMENT => [
                 ['line_type' => JournalLine::TYPE_EXPENSE, 'reference_id' => $payment->expense_category_id, 'debit' => $amount],

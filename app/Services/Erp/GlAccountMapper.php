@@ -16,6 +16,7 @@ class GlAccountMapper
         JournalLine::TYPE_BANK => ['1000', 'Bank Accounts', 'asset'],
         JournalLine::TYPE_CASH => ['1010', 'Cash In-Hand', 'asset'],
         JournalLine::TYPE_CUSTOMER => ['1100', 'Accounts Receivable', 'asset'],
+        JournalLine::TYPE_WHT_RECEIVABLE => ['1150', 'Withholding VAT / Tax Receivable', 'asset'],
         JournalLine::TYPE_INVENTORY => ['1200', 'Inventory', 'asset'],
         JournalLine::TYPE_FIXED_ASSET => ['1300', 'Fixed Assets', 'asset'],
         JournalLine::TYPE_SUPPLIER => ['2000', 'Accounts Payable', 'liability'],

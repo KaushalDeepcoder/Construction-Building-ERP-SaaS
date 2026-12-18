@@ -17,13 +17,15 @@
         <button type="submit" class="h-10 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600">Load Statement</button>
     </form>
 
-    @if ($selectedSupplier)
-        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-gray-200 bg-white p-5 sm:grid-cols-4 dark:border-gray-800 dark:bg-white/[0.03]">
+    @if ($selectedSupplier && $statement)
+        <div class="grid grid-cols-1 gap-4 rounded-2xl border border-gray-200 bg-white p-5 sm:grid-cols-5 dark:border-gray-800 dark:bg-white/[0.03]">
             <div><span class="text-xs text-gray-500">Supplier</span><p class="font-semibold">{{ $selectedSupplier->name }}</p></div>
-            <div><span class="text-xs text-gray-500">Opening Balance</span><p class="font-semibold">{{ \App\Support\Money::format($selectedSupplier->opening_balance, $defaultCurrencyCode) }}</p></div>
-            <div><span class="text-xs text-gray-500">Total Purchased</span><p class="font-semibold">{{ \App\Support\Money::format($purchases->sum(fn ($p) => $p->toDefaultAmount((float) $p->total_amount)), $defaultCurrencyCode) }}</p></div>
-            <div><span class="text-xs text-gray-500">Current Balance</span><p class="text-lg font-bold text-brand-600">{{ \App\Support\Money::format($selectedSupplier->current_balance, $defaultCurrencyCode) }}</p></div>
+            <div><span class="text-xs text-gray-500">Opening Balance{{ request('date_from') ? ' ('.request('date_from').')' : '' }}</span><p class="font-semibold">{{ \App\Support\Money::format($statement['opening'], $defaultCurrencyCode) }}</p></div>
+            <div><span class="text-xs text-gray-500">Purchased</span><p class="font-semibold">{{ \App\Support\Money::format($statement['total_credit'], $defaultCurrencyCode) }}</p></div>
+            <div><span class="text-xs text-gray-500">Paid &amp; Returned</span><p class="font-semibold text-success-600">{{ \App\Support\Money::format($statement['total_debit'], $defaultCurrencyCode) }}</p></div>
+            <div><span class="text-xs text-gray-500">Closing Balance</span><p class="text-lg font-bold text-brand-600">{{ \App\Support\Money::format($statement['closing'], $defaultCurrencyCode) }}</p></div>
         </div>
+        <p class="text-xs text-gray-500">All amounts in {{ $defaultCurrencyCode }} (base currency). Foreign-currency bills are converted at their own exchange rate.</p>
 
         <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
             <table class="w-full text-left text-sm">
@@ -38,7 +40,12 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                    @forelse ($ledger as $row)
+                    <tr class="bg-gray-50 dark:bg-white/[0.02]">
+                        <td class="px-5 py-3 text-xs">{{ request('date_from') ?: '—' }}</td>
+                        <td class="px-5 py-3 font-medium" colspan="4">Opening balance</td>
+                        <td class="px-5 py-3 text-right font-semibold">{{ \App\Support\Money::format($statement['opening'], $defaultCurrencyCode) }}</td>
+                    </tr>
+                    @forelse ($statement['entries'] as $row)
                         <tr>
                             <td class="px-5 py-3 text-xs">{{ $row['date'] }}</td>
                             <td class="px-5 py-3">{{ $row['type'] }}</td>
@@ -51,6 +58,14 @@
                         <tr><td colspan="6" class="px-5 py-6 text-center text-gray-500">No transactions found for this supplier.</td></tr>
                     @endforelse
                 </tbody>
+                <tfoot class="border-t border-gray-200 font-semibold dark:border-gray-800">
+                    <tr>
+                        <td class="px-5 py-3" colspan="3">Totals / closing balance</td>
+                        <td class="px-5 py-3 text-right">{{ \App\Support\Money::format($statement['total_credit'], $defaultCurrencyCode) }}</td>
+                        <td class="px-5 py-3 text-right text-success-600">{{ \App\Support\Money::format($statement['total_debit'], $defaultCurrencyCode) }}</td>
+                        <td class="px-5 py-3 text-right">{{ \App\Support\Money::format($statement['closing'], $defaultCurrencyCode) }}</td>
+                    </tr>
+                </tfoot>
             </table>
         </div>
     @endif

@@ -6,14 +6,14 @@ use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Site;
 use App\Models\User;
+use App\Services\Erp\SiteBudgetService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SiteService
 {
-    public function __construct(private readonly CurrencyService $currencyService)
-    {
-    }
+    public function __construct(private readonly CurrencyService $currencyService) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -35,6 +35,7 @@ class SiteService
                 $default = $this->currencyService->ensureCompanyHasDefaultCurrency($company);
                 $data['budget_currency_code'] = $default->currency->code;
             }
+            $data = $this->withBudgetRate($company, $data);
 
             $site = Site::create($data);
             $this->syncAssignments($site, $company, $customerIds, $supervisorIds);
@@ -61,7 +62,14 @@ class SiteService
                 $data['manager_id'] = $supervisorIds[0] ?? null;
             }
 
-            $site->update($data);
+            $data = $this->withBudgetRate($company, $data, $site);
+            $site->fill($data);
+            if ($site->isDirty(['estimated_budget', 'budget_exchange_rate'])) {
+                app(SiteBudgetService::class)->assertBudgetCoversAllocations(
+                    $site, round((float) $site->estimated_budget * (float) $site->budget_exchange_rate, 2)
+                );
+            }
+            $site->save();
 
             if ($customerIds !== null) {
                 $site->customers()->sync($this->pivotPayload($company, $customerIds));
@@ -117,6 +125,38 @@ class SiteService
         }
 
         return null;
+    }
+
+    /**
+     * Locks the budget's exchange rate when the budget is set. An existing site keeps its original
+     * rate unless the budget currency changes or a new rate is entered.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withBudgetRate(Company $company, array $data, ?Site $site = null): array
+    {
+        $code = strtoupper((string) ($data['budget_currency_code'] ?? $site?->budget_currency_code ?? $company->default_currency_code));
+        $override = isset($data['budget_exchange_rate']) && $data['budget_exchange_rate'] !== '' ? (float) $data['budget_exchange_rate'] : null;
+
+        if ($code === strtoupper((string) $company->default_currency_code)) {
+            $data['budget_exchange_rate'] = 1.0;
+
+            return $data;
+        }
+        if ($override === null && $site !== null && strtoupper((string) $site->budget_currency_code) === $code && (float) $site->budget_exchange_rate > 0) {
+            $data['budget_exchange_rate'] = (float) $site->budget_exchange_rate;
+
+            return $data;
+        }
+
+        try {
+            $data['budget_exchange_rate'] = $this->currencyService->transactionRateFor($company, $code, $override);
+        } catch (ValidationException $e) {
+            throw ValidationException::withMessages(['budget_exchange_rate' => $e->validator->errors()->first()]);
+        }
+
+        return $data;
     }
 
     /**

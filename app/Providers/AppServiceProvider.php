@@ -3,7 +3,17 @@
 namespace App\Providers;
 
 use App\Models\Company;
+use App\Models\Customer;
+use App\Models\ErpPayment;
+use App\Models\FinancePayment;
+use App\Models\Order;
+use App\Models\PartyLedgerEntry;
+use App\Models\Purchase;
+use App\Models\PurchaseReturn;
+use App\Models\SalesInvoice;
+use App\Models\Supplier;
 use App\Models\User;
+use App\Observers\PartyBalanceObserver;
 use App\Policies\CompanyPolicy;
 use App\Policies\TenantUserPolicy;
 use App\Services\CompanyContext;
@@ -31,5 +41,12 @@ class AppServiceProvider extends ServiceProvider
     {
         Gate::policy(User::class, TenantUserPolicy::class);
         Gate::policy(Company::class, CompanyPolicy::class);
+
+        foreach ([
+            Customer::class, Supplier::class, Order::class, SalesInvoice::class, Purchase::class,
+            PurchaseReturn::class, FinancePayment::class, ErpPayment::class, PartyLedgerEntry::class,
+        ] as $model) {
+            $model::observe(PartyBalanceObserver::class);
+        }
     }
 }

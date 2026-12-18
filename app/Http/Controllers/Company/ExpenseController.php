@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Company;
 
+use App\Http\Controllers\Concerns\InteractsWithSiteAccess;
+use App\Http\Controllers\Concerns\ValidatesCompanyRecords;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\BankAccount;
@@ -10,26 +12,25 @@ use App\Models\CompanyCurrency;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Product;
-use App\Models\Site;
-use App\Models\SiteBudget;
-use App\Models\User;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
-use App\Services\Erp\CashInHandService;
-use App\Services\ErpLedgerService;
+use App\Services\Erp\ExpenseService;
 use App\Services\TenantContext;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ExpenseController extends Controller
 {
+    use InteractsWithSiteAccess, ValidatesCompanyRecords;
+
     public function index(Request $request, CompanyContext $companyContext, CurrencyService $currencyService): View
     {
         $query = Expense::query()->with(['site', 'bankAccount', 'expenseCategory', 'employee']);
+        $this->scopeToAccessibleSites($query, 'site_id', true);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search): void {
@@ -53,10 +54,10 @@ class ExpenseController extends Controller
         }
 
         $expenses = $query->latest('id')->paginate(15)->withQueryString();
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = $this->accessibleSites();
         $expenseCategories = ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get();
         $accounts = Account::query()->where('type', 'expense')->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
         return view('company.expenses.index', compact(
@@ -72,11 +73,11 @@ class ExpenseController extends Controller
 
     public function create(CompanyContext $companyContext, CurrencyService $currencyService): View
     {
-        $sites = Site::query()->orderBy('name')->get();
-        $employees = User::query()->where('is_super_admin', false)->orderBy('name')->get();
+        $sites = $this->accessibleSites();
+        $employees = $this->companyUsers();
         $expenseCategories = ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
-        $cashInHandHolders = CashInHand::query()->with(['user', 'site'])->where('is_active', true)->orderBy('id')->get();
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
+        $cashInHandHolders = $this->accessibleCashHolders();
         $products = Product::query()->where('is_active', true)->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
@@ -97,7 +98,7 @@ class ExpenseController extends Controller
         TenantContext $context,
         CompanyContext $companyContext,
         CurrencyService $currencyService,
-        ErpLedgerService $ledger
+        ExpenseService $expenses
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
@@ -109,18 +110,18 @@ class ExpenseController extends Controller
         }
 
         $validated = $request->validate([
-            'user_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
-            'site_id' => ['nullable', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
-            'account_id' => ['nullable', Rule::exists('accounts', 'id')->where('tenant_id', $tenantId)],
-            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
-            'cash_in_hand_id' => ['nullable', Rule::exists('cash_in_hands', 'id')->where('tenant_id', $tenantId)],
+            'user_id' => ['nullable', $this->companyMemberExists()],
+            'site_id' => ['nullable', $this->companyExists('sites')],
+            'account_id' => ['nullable', $this->companyExists('accounts')],
+            'bank_account_id' => ['nullable', $this->companyExists('bank_accounts')],
+            'cash_in_hand_id' => ['nullable', 'required_if:payment_method,cash_in_hand', $this->companyExists('cash_in_hands')],
             'expense_category_id' => ['nullable', Rule::exists('expense_categories', 'id')->where('tenant_id', $tenantId)],
             'category' => ['required_without:expense_category_id', 'nullable', 'string', 'max:100'],
             'title' => ['nullable', 'string', 'max:191'],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10', Rule::in($allowedCodes)],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
-            'payment_method' => ['nullable', 'string', 'max:50'],
+            'payment_method' => ['required', Rule::in(ExpenseService::METHODS)],
             'reference' => ['nullable', 'string', 'max:100'],
             'expense_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -134,6 +135,8 @@ class ExpenseController extends Controller
             'attachments' => ['nullable', 'array'],
             'attachments.*' => ['file', 'max:5120'],
         ]);
+
+        $this->assertSiteSelectable(isset($validated['site_id']) ? (int) $validated['site_id'] : null, true);
 
         if (! empty($validated['expense_category_id'])) {
             $cat = ExpenseCategory::query()->find($validated['expense_category_id']);
@@ -160,12 +163,6 @@ class ExpenseController extends Controller
         }
 
         $paymentMethod = (string) ($validated['payment_method'] ?? 'cash');
-        if (in_array($paymentMethod, ['cash', 'cash_in_hand'], true)) {
-            $validated['bank_account_id'] = null;
-        }
-        if ($paymentMethod === 'cash_in_hand' && empty($validated['cash_in_hand_id'])) {
-            return back()->withInput()->withErrors(['cash_in_hand_id' => 'Please select a Cash In-hand holder.']);
-        }
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
@@ -191,34 +188,20 @@ class ExpenseController extends Controller
         $validated['notes'] = ! empty($noteLines) ? implode("\n", $noteLines) : ($validated['notes'] ?? null);
         $validated['attachments'] = $attachments ?: null;
 
-        DB::transaction(function () use ($ledger, $validated, $paymentMethod, $title, $request): void {
-            $ledger->recordExpense($validated);
-
-            if ($paymentMethod === 'cash_in_hand' && ! empty($validated['cash_in_hand_id'])) {
-                $holder = CashInHand::query()->findOrFail($validated['cash_in_hand_id']);
-                app(CashInHandService::class)->record(
-                    $holder,
-                    'out',
-                    (float) $validated['default_amount'],
-                    (string) $validated['expense_date'],
-                    null,
-                    null,
-                    "Expense: {$title}",
-                    $request->user()?->id
-                );
-            }
-        });
+        $this->assertHolderSelectable($validated);
+        $expenses->create($validated, $request->user()?->id);
 
         return redirect()->route('company.expenses.index')->with('status', 'Expense recorded.');
     }
 
     public function edit(Expense $expense, CompanyContext $companyContext, CurrencyService $currencyService): View
     {
-        $sites = Site::query()->orderBy('name')->get();
-        $employees = User::query()->where('is_super_admin', false)->orderBy('name')->get();
+        $this->abortUnlessSiteAccessible($expense->site_id);
+        $sites = $this->accessibleSites();
+        $employees = $this->companyUsers();
         $expenseCategories = ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
-        $cashInHandHolders = CashInHand::query()->with(['user', 'site'])->where('is_active', true)->orderBy('id')->get();
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
+        $cashInHandHolders = $this->accessibleCashHolders();
         $products = Product::query()->where('is_active', true)->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
@@ -240,8 +223,10 @@ class ExpenseController extends Controller
         Expense $expense,
         TenantContext $context,
         CompanyContext $companyContext,
-        CurrencyService $currencyService
+        CurrencyService $currencyService,
+        ExpenseService $expenses
     ): RedirectResponse {
+        $this->abortUnlessSiteAccessible($expense->site_id);
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
         abort_unless($company, 403);
@@ -252,17 +237,17 @@ class ExpenseController extends Controller
         }
 
         $validated = $request->validate([
-            'user_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
-            'site_id' => ['nullable', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
-            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
-            'cash_in_hand_id' => ['nullable', Rule::exists('cash_in_hands', 'id')->where('tenant_id', $tenantId)],
+            'user_id' => ['nullable', $this->companyMemberExists()],
+            'site_id' => ['nullable', $this->companyExists('sites')],
+            'bank_account_id' => ['nullable', $this->companyExists('bank_accounts')],
+            'cash_in_hand_id' => ['nullable', 'required_if:payment_method,cash_in_hand', $this->companyExists('cash_in_hands')],
             'expense_category_id' => ['nullable', Rule::exists('expense_categories', 'id')->where('tenant_id', $tenantId)],
             'category' => ['required_without:expense_category_id', 'nullable', 'string', 'max:100'],
             'title' => ['nullable', 'string', 'max:191'],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'currency' => ['required', 'string', 'max:10', Rule::in($allowedCodes)],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
-            'payment_method' => ['nullable', 'string', 'max:50'],
+            'payment_method' => ['required', Rule::in(ExpenseService::METHODS)],
             'reference' => ['nullable', 'string', 'max:100'],
             'expense_date' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:500'],
@@ -276,6 +261,8 @@ class ExpenseController extends Controller
             'attachments' => ['nullable', 'array'],
             'attachments.*' => ['file', 'max:5120'],
         ]);
+
+        $this->assertSiteSelectable(isset($validated['site_id']) ? (int) $validated['site_id'] : null, true);
 
         if (! empty($validated['expense_category_id'])) {
             $cat = ExpenseCategory::query()->find($validated['expense_category_id']);
@@ -302,12 +289,6 @@ class ExpenseController extends Controller
         }
 
         $paymentMethod = (string) ($validated['payment_method'] ?? 'cash');
-        if (in_array($paymentMethod, ['cash', 'cash_in_hand'], true)) {
-            $validated['bank_account_id'] = null;
-        }
-        if ($paymentMethod === 'cash_in_hand' && empty($validated['cash_in_hand_id'])) {
-            return back()->withInput()->withErrors(['cash_in_hand_id' => 'Please select a Cash In-hand holder.']);
-        }
 
         $currency = strtoupper(trim((string) $validated['currency']));
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
@@ -320,69 +301,54 @@ class ExpenseController extends Controller
                 : ($validated['category'] ?? $expense->title);
         }
 
-        DB::transaction(function () use ($expense, $validated, $title, $amount, $currency, $exchangeRate, $newDefaultAmount, $paymentMethod, $items, $noteLines, $attachments, $company): void {
-            $oldDefaultAmount = (float) ($expense->default_amount ?: $expense->toDefaultAmount((float) $expense->amount));
-
-            if ($expense->bank_account_id) {
-                BankAccount::query()->whereKey($expense->bank_account_id)->increment('current_balance', $oldDefaultAmount);
-            }
-            if ($expense->site_id) {
-                SiteBudget::query()->where('site_id', $expense->site_id)->where('cost_head', $expense->category)->decrement('spent_amount', $oldDefaultAmount);
-            }
-
-            $expense->update([
-                'user_id' => $validated['user_id'] ?? null,
-                'site_id' => $validated['site_id'] ?? null,
-                'bank_account_id' => $validated['bank_account_id'] ?? null,
-                'expense_category_id' => $validated['expense_category_id'] ?? null,
-                'category' => $validated['category'],
-                'title' => $title,
-                'amount' => $amount,
-                'currency' => $currency,
-                'exchange_rate' => $exchangeRate,
-                'default_amount' => $newDefaultAmount,
-                'base_currency_code' => $company->default_currency_code,
-                'base_currency_amount' => $newDefaultAmount,
-                'payment_method' => $paymentMethod,
-                'reference' => $validated['reference'] ?? null,
-                'expense_date' => $validated['expense_date'],
-                'items' => $items ?: null,
-                'note_lines' => $noteLines ?: null,
-                'notes' => ! empty($noteLines) ? implode("\n", $noteLines) : ($validated['notes'] ?? null),
-                'attachments' => $attachments ?: null,
-            ]);
-
-            if (! empty($validated['bank_account_id'])) {
-                BankAccount::query()->whereKey($validated['bank_account_id'])->decrement('current_balance', $newDefaultAmount);
-            }
-            if (! empty($validated['site_id'])) {
-                SiteBudget::query()->where('site_id', $validated['site_id'])->where('cost_head', $validated['category'])->increment('spent_amount', $newDefaultAmount);
-            }
-        });
+        $this->assertHolderSelectable($validated);
+        $expenses->update($expense, [
+            'user_id' => $validated['user_id'] ?? null,
+            'site_id' => $validated['site_id'] ?? null,
+            'bank_account_id' => $validated['bank_account_id'] ?? null,
+            'cash_in_hand_id' => $validated['cash_in_hand_id'] ?? null,
+            'expense_category_id' => $validated['expense_category_id'] ?? null,
+            'category' => $validated['category'],
+            'title' => $title,
+            'amount' => $amount,
+            'currency' => $currency,
+            'exchange_rate' => $exchangeRate,
+            'default_amount' => $newDefaultAmount,
+            'base_currency_code' => $company->default_currency_code,
+            'base_currency_amount' => $newDefaultAmount,
+            'payment_method' => $paymentMethod,
+            'reference' => $validated['reference'] ?? null,
+            'expense_date' => $validated['expense_date'],
+            'items' => $items ?: null,
+            'note_lines' => $noteLines ?: null,
+            'notes' => ! empty($noteLines) ? implode("\n", $noteLines) : ($validated['notes'] ?? null),
+            'attachments' => $attachments ?: null,
+        ], $request->user()?->id);
 
         return redirect()->route('company.expenses.index')->with('status', 'Expense updated.');
     }
 
-    public function destroy(Expense $expense): RedirectResponse
+    public function destroy(Request $request, Expense $expense, ExpenseService $expenses): RedirectResponse
     {
-        DB::transaction(function () use ($expense): void {
-            $defaultAmount = (float) ($expense->default_amount ?: $expense->toDefaultAmount((float) $expense->amount));
-
-            if ($expense->bank_account_id) {
-                BankAccount::query()->whereKey($expense->bank_account_id)->increment('current_balance', $defaultAmount);
-            }
-
-            if ($expense->site_id) {
-                SiteBudget::query()
-                    ->where('site_id', $expense->site_id)
-                    ->where('cost_head', $expense->category)
-                    ->decrement('spent_amount', $defaultAmount);
-            }
-
-            $expense->delete();
-        });
+        $this->abortUnlessSiteAccessible($expense->site_id);
+        $expenses->delete($expense, $request->user()?->id);
 
         return back()->with('status', 'Expense deleted.');
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function assertHolderSelectable(array $validated): void
+    {
+        if (($validated['payment_method'] ?? null) !== 'cash_in_hand' || empty($validated['cash_in_hand_id'])) {
+            return;
+        }
+
+        $holderSiteId = CashInHand::query()->whereKey($validated['cash_in_hand_id'])->value('site_id');
+        if (! $this->siteAccess()->canAccessSiteId(request()->user(), $holderSiteId ? (int) $holderSiteId : null, $this->activeCompany(), true)) {
+            throw ValidationException::withMessages(['cash_in_hand_id' => 'You cannot spend from this cash holder.']);
+        }
     }
 
     /**

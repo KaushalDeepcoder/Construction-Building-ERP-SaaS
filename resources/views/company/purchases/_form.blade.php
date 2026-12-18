@@ -229,6 +229,18 @@
                             @endforeach
                         </select>
                     </div>
+                    <div id="payment-cash-wrap" class="{{ $payMethod === 'cash' ? '' : 'hidden' }}">
+                        <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Cash in-hand holder <span class="text-error-500">*</span></label>
+                        <select name="cash_in_hand_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                            <option value="">Select holder</option>
+                            @foreach ($cashInHandHolders ?? [] as $holder)
+                                <option value="{{ $holder->id }}" @selected((string) old('cash_in_hand_id') === (string) $holder->id)>
+                                    {{ $holder->user?->name ?? 'User #'.$holder->user_id }} — {{ $holder->site?->name ?? 'No site' }}
+                                </option>
+                            @endforeach
+                        </select>
+                        <p class="mt-1 text-xs text-gray-500">The holder must belong to the purchase site.</p>
+                    </div>
                     <div>
                         <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Reference</label>
                         <input type="text" name="payment_reference" value="{{ old('payment_reference', '') }}" placeholder="Cheque / UTR no." class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
@@ -411,6 +423,10 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             if (methodSelect && bankWrap) {
                 bankWrap.classList.toggle('hidden', methodSelect.value === 'cash');
+            }
+            const cashWrap = document.getElementById('payment-cash-wrap');
+            if (methodSelect && cashWrap) {
+                cashWrap.classList.toggle('hidden', methodSelect.value !== 'cash');
             }
             recalc();
         }

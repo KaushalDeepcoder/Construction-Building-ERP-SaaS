@@ -49,9 +49,9 @@
         </select>
     </div>
     <div>
-        <label class="mb-1 block text-sm font-medium">Customer</label>
+        <label class="mb-1 block text-sm font-medium">Customer <span class="text-error-500">*</span></label>
         <select name="customer_id" id="order-customer" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-            <option value="">Optional</option>
+            <option value="">Select customer (not needed for LPO)</option>
             @foreach ($customers as $c)
                 <option value="{{ $c->id }}" @selected((string) old('customer_id', $order->customer_id ?? '') === (string) $c->id)>{{ $c->name }}</option>
             @endforeach

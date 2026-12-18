@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Company;
+use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderReturn;
 use App\Models\OrderReturnItem;
@@ -60,7 +61,8 @@ class PhaseCInventoryOperationsTest extends TestCase
         $cat = Category::create(['name' => 'Materials', 'slug' => 'materials', 'is_active' => true]);
         $unit = Unit::create(['name' => 'Bag', 'short_name' => 'bag', 'is_active' => true]);
         $wh = Warehouse::create(['code' => 'WH-1', 'name' => 'Main Warehouse', 'is_active' => true]);
-        $site = Site::create(['code' => 'SITE-1', 'name' => 'Site One', 'estimated_budget' => 100000, 'status' => 'active']);
+        $customer = Customer::create(['code' => 'CUS-1', 'name' => 'Client One', 'is_active' => true]);
+        $site = Site::create(['code' => 'SITE-1', 'name' => 'Site One', 'customer_id' => $customer->id, 'estimated_budget' => 100000, 'status' => 'active']);
         $sup = Supplier::create(['code' => 'SUP-1', 'name' => 'Sup One', 'is_active' => true]);
         $prod = Product::create([
             'category_id' => $cat->id,
@@ -121,6 +123,7 @@ class PhaseCInventoryOperationsTest extends TestCase
         $this->actingAs($user)
             ->post(route('company.orders.store'), [
                 'site_id' => $site->id,
+                'customer_id' => $site->customer_id,
                 'items' => [
                     ['product_id' => $prod->id, 'warehouse_id' => $wh->id, 'quantity' => 30, 'unit_price' => 10, 'deduction_store' => 'hardware_store'],
                 ],

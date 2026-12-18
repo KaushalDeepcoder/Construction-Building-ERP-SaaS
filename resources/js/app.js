@@ -16,7 +16,12 @@ import { initPermissionMatrix } from "./modules/roles/permissions";
 import { initSiteBudgetCurrency } from "./modules/sites/budget-currency";
 import { initSiteStockTransferForm } from "./modules/site-stock-transfer";
 import { initInventoryReport } from "./modules/inventory-report";
+import { initProfitLossReport } from "./modules/profit-loss-report";
+import { registerCashInHand } from "./modules/cash-in-hand";
+import { initExpenseForm } from "./modules/expense-form";
+import { initAutoSubmit } from "./components/auto-submit";
 import registerUi from "./ui";
+
 
 window.Alpine = Alpine;
 window.createPopper = createPopper;
@@ -71,6 +76,8 @@ Alpine.data("dropdown", () => ({
 }));
 
 registerUi(Alpine);
+registerCashInHand(Alpine);
+initAutoSubmit();
 
 // Free ships English only: choosing a language only switches the layout direction (RTL for Arabic).
 Alpine.store("direction", {
@@ -110,6 +117,9 @@ document.addEventListener("DOMContentLoaded", () => {
     initSiteBudgetCurrency();
     initSiteStockTransferForm();
     initInventoryReport();
+    initProfitLossReport();
+    initExpenseForm();
+
     // Map imports
     if (document.querySelector("#mapOne")) {
         import("./components/maps/world-map").then((module) => module.initMap());

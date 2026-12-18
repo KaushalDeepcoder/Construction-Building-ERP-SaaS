@@ -2,23 +2,26 @@
 
 namespace App\Http\Controllers\Company;
 
+use App\Http\Controllers\Concerns\InteractsWithSiteAccess;
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Models\CashInHand;
 use App\Models\Customer;
-use App\Models\ErpPayment;
+use App\Models\FinancePayment;
 use App\Models\Supplier;
 use App\Services\CompanyContext;
-use App\Services\ErpLedgerService;
-use App\Services\TenantContext;
+use App\Services\Erp\FinancePaymentService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ErpPaymentController extends Controller
 {
+    use InteractsWithSiteAccess;
+
     public function index(Request $request, CompanyContext $companyContext): View
     {
         return $this->renderList($request, $companyContext, null);
@@ -26,107 +29,203 @@ class ErpPaymentController extends Controller
 
     public function customers(Request $request, CompanyContext $companyContext): View
     {
-        return $this->renderList($request, $companyContext, 'customer');
+        return $this->renderList($request, $companyContext, FinancePayment::KIND_CUSTOMER_RECEIPT);
     }
 
     public function suppliers(Request $request, CompanyContext $companyContext): View
     {
-        return $this->renderList($request, $companyContext, 'supplier');
+        return $this->renderList($request, $companyContext, FinancePayment::KIND_SUPPLIER_PAYMENT);
     }
 
-    public function createCustomer(CompanyContext $companyContext): View
+    public function createCustomer(CompanyContext $companyContext, FinancePaymentService $payments): View
     {
-        $customers = Customer::query()->where('is_active', true)->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
-        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
-
-        return view('company.payments.create', [
-            'partyType' => 'customer',
-            'customers' => $customers,
-            'suppliers' => collect(),
-            'bankAccounts' => $bankAccounts,
-            'defaultCurrencyCode' => $defaultCurrencyCode,
-        ]);
+        return $this->renderCreate($companyContext, $payments, FinancePayment::KIND_CUSTOMER_RECEIPT);
     }
 
-    public function createSupplier(CompanyContext $companyContext): View
+    public function createSupplier(CompanyContext $companyContext, FinancePaymentService $payments): View
     {
-        $suppliers = Supplier::query()->where('is_active', true)->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
-        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
-
-        return view('company.payments.create', [
-            'partyType' => 'supplier',
-            'customers' => collect(),
-            'suppliers' => $suppliers,
-            'bankAccounts' => $bankAccounts,
-            'defaultCurrencyCode' => $defaultCurrencyCode,
-        ]);
+        return $this->renderCreate($companyContext, $payments, FinancePayment::KIND_SUPPLIER_PAYMENT);
     }
 
-    public function store(Request $request, TenantContext $context, ErpLedgerService $ledger): RedirectResponse
+    public function store(Request $request, FinancePaymentService $payments): RedirectResponse
     {
-        $tenantId = $context->getTenantId();
-        $validated = $request->validate([
-            'reference_no' => ['nullable', 'string', 'max:60', Rule::unique('erp_payments', 'reference_no')->where('tenant_id', $tenantId)],
-            'party_type' => ['required', Rule::in(['customer', 'supplier'])],
-            'customer_id' => ['nullable', 'required_if:party_type,customer', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
-            'supplier_id' => ['nullable', 'required_if:party_type,supplier', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
-            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
-            'amount' => ['required', 'numeric', 'min:0.01'],
-            'payment_date' => ['required', 'date'],
-            'payment_method' => ['required', 'string', 'max:50'],
-            'notes' => ['nullable', 'string', 'max:500'],
-        ]);
+        $kind = $request->input('kind') === FinancePayment::KIND_SUPPLIER_PAYMENT
+            ? FinancePayment::KIND_SUPPLIER_PAYMENT
+            : FinancePayment::KIND_CUSTOMER_RECEIPT;
 
-        if (empty($validated['reference_no'])) {
-            $validated['reference_no'] = 'PAY-'.strtoupper(Str::random(6));
+        $payload = $this->payloadFromRequest($request, $kind);
+
+        try {
+            $message = DB::transaction(function () use ($request, $payments, $kind, $payload): string {
+                $payment = $payments->save($kind, $payload, null, $request->user()?->id);
+                $this->assertSiteSelectable($payment->site_id, true);
+
+                if ($request->boolean('confirm')) {
+                    $payments->confirm($payment, $request->user()?->id);
+
+                    return 'Payment confirmed. Settlement, balances, and journal updated.';
+                }
+
+                return 'Payment saved as draft.';
+            });
+        } catch (ValidationException $e) {
+            return back()->withInput()->withErrors($e->errors());
         }
 
-        if ($validated['payment_method'] === 'cash') {
-            $validated['bank_account_id'] = null;
-        } elseif (empty($validated['bank_account_id'])) {
-            return back()->withInput()->withErrors(['bank_account_id' => 'Please select a bank account for this payment method.']);
-        }
-
-        $ledger->recordPayment($validated);
-
-        $redirectRoute = $validated['party_type'] === 'customer'
+        $redirectRoute = $kind === FinancePayment::KIND_CUSTOMER_RECEIPT
             ? 'company.customer-payments.index'
             : 'company.supplier-payments.index';
 
-        return redirect()->route($redirectRoute)->with('status', 'Payment recorded and balances updated.');
+        return redirect()->route($redirectRoute)->with('status', $message);
     }
 
-    public function destroy(ErpPayment $payment): RedirectResponse
+    public function show(FinancePayment $payment, CompanyContext $companyContext): View
     {
-        DB::transaction(function () use ($payment): void {
-            $amount = (float) $payment->amount;
-            if ($payment->party_type === 'customer' && $payment->customer_id) {
-                Customer::query()->whereKey($payment->customer_id)->increment('current_balance', $amount);
-                if ($payment->bank_account_id) {
-                    BankAccount::query()->whereKey($payment->bank_account_id)->decrement('current_balance', $amount);
-                }
-            } elseif ($payment->party_type === 'supplier' && $payment->supplier_id) {
-                Supplier::query()->whereKey($payment->supplier_id)->increment('current_balance', $amount);
-                if ($payment->bank_account_id) {
-                    BankAccount::query()->whereKey($payment->bank_account_id)->increment('current_balance', $amount);
-                }
-            }
-            $payment->delete();
-        });
+        $this->abortUnlessSiteAccessible($payment->site_id);
+        $payment->load(['customer', 'supplier', 'bankAccount', 'cashInHand.user', 'cashInHand.site', 'order', 'salesInvoice', 'purchase']);
+        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
 
-        return back()->with('status', 'Payment deleted and balances reversed.');
+        return view('company.payments.show', compact('payment', 'defaultCurrencyCode'));
     }
 
-    private function renderList(Request $request, CompanyContext $companyContext, ?string $partyType): View
+    public function confirm(Request $request, FinancePayment $payment, FinancePaymentService $payments): RedirectResponse
     {
-        $query = ErpPayment::query()->with(['customer', 'supplier', 'bankAccount']);
+        $this->abortUnlessSiteAccessible($payment->site_id);
 
-        if ($partyType) {
-            $query->where('party_type', $partyType);
-        } elseif ($filterParty = $request->input('party_type')) {
-            $query->where('party_type', $filterParty);
+        try {
+            $payments->confirm($payment, $request->user()?->id);
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
+
+        return back()->with('status', 'Payment confirmed. Settlement, balances, and journal updated.');
+    }
+
+    public function destroy(FinancePayment $payment, FinancePaymentService $payments): RedirectResponse
+    {
+        $this->abortUnlessSiteAccessible($payment->site_id);
+
+        try {
+            $payments->delete($payment);
+        } catch (ValidationException $e) {
+            return back()->withErrors($e->errors());
+        }
+
+        return back()->with('status', 'Draft payment deleted.');
+    }
+
+    public function openDocuments(Request $request, FinancePaymentService $payments): JsonResponse
+    {
+        if ($request->filled('customer_id')) {
+            return response()->json($payments->openCustomerDocuments($request->integer('customer_id'), $this->permittedSiteIds()));
+        }
+
+        if ($request->filled('supplier_id')) {
+            return response()->json([
+                'purchases' => $payments->openSupplierDocuments($request->integer('supplier_id'), $this->permittedSiteIds()),
+            ]);
+        }
+
+        return response()->json(['orders' => [], 'invoices' => [], 'purchases' => []]);
+    }
+
+    private function renderCreate(CompanyContext $companyContext, FinancePaymentService $payments, string $kind): View
+    {
+        $isCustomer = $kind === FinancePayment::KIND_CUSTOMER_RECEIPT;
+        $customers = $isCustomer
+            ? Customer::query()->where('is_active', true)->orderBy('name')->get()
+            : collect();
+        $suppliers = ! $isCustomer
+            ? Supplier::query()->where('is_active', true)->orderBy('name')->get()
+            : collect();
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
+        $cashHolders = $this->scopeToAccessibleSites(CashInHand::query())
+            ->with(['user', 'site'])
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get();
+        $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
+
+        $prefillCustomerId = request()->integer('customer_id') ?: null;
+        $prefillSupplierId = request()->integer('supplier_id') ?: null;
+        $prefillOrderId = request()->integer('order') ?: null;
+        $prefillInvoiceId = request()->integer('invoice') ?: null;
+        $prefillBillId = request()->integer('bill') ?: null;
+
+        $openDocs = ['orders' => [], 'invoices' => [], 'purchases' => []];
+        if ($isCustomer && $prefillCustomerId) {
+            $openDocs = array_merge($openDocs, $payments->openCustomerDocuments($prefillCustomerId, $this->permittedSiteIds()));
+        } elseif (! $isCustomer && $prefillSupplierId) {
+            $openDocs['purchases'] = $payments->openSupplierDocuments($prefillSupplierId, $this->permittedSiteIds());
+        }
+
+        return view('company.payments.create', [
+            'kind' => $kind,
+            'partyType' => $isCustomer ? 'customer' : 'supplier',
+            'customers' => $customers,
+            'suppliers' => $suppliers,
+            'bankAccounts' => $bankAccounts,
+            'cashHolders' => $cashHolders,
+            'defaultCurrencyCode' => $defaultCurrencyCode,
+            'openDocs' => $openDocs,
+            'prefillCustomerId' => $prefillCustomerId,
+            'prefillSupplierId' => $prefillSupplierId,
+            'prefillOrderId' => $prefillOrderId,
+            'prefillInvoiceId' => $prefillInvoiceId,
+            'prefillBillId' => $prefillBillId,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function payloadFromRequest(Request $request, string $kind): array
+    {
+        $method = (string) $request->input('method', 'bank');
+        // Map legacy UI values
+        $method = match ($method) {
+            'bank_transfer', 'upi' => 'bank',
+            'cash_in_hand' => 'cash',
+            default => $method,
+        };
+
+        $payload = [
+            'payment_date' => $request->input('payment_date'),
+            'method' => $method,
+            'amount' => $request->input('amount'),
+            'reference' => $request->input('reference'),
+            'notes' => $request->input('notes'),
+            'bank_account_id' => $request->input('bank_account_id'),
+            'cash_in_hand_id' => $request->input('cash_in_hand_id'),
+            'withholding_vat_rate' => $request->input('withholding_vat_rate', 0),
+            'withholding_vat_amount' => $request->input('withholding_vat_amount', 0),
+            'withholding_tax_rate' => $request->input('withholding_tax_rate', 0),
+            'withholding_tax_amount' => $request->input('withholding_tax_amount', 0),
+        ];
+
+        if ($kind === FinancePayment::KIND_CUSTOMER_RECEIPT) {
+            $docType = $request->input('document_type', 'order');
+            $payload['customer_id'] = $request->input('customer_id');
+            $payload['order_id'] = $docType === 'order' ? $request->input('order_id') : null;
+            $payload['sales_invoice_id'] = $docType === 'sales_invoice' ? $request->input('sales_invoice_id') : null;
+        } else {
+            $payload['supplier_id'] = $request->input('supplier_id');
+            $payload['product_purchase_id'] = $request->input('product_purchase_id');
+        }
+
+        return $payload;
+    }
+
+    private function renderList(Request $request, CompanyContext $companyContext, ?string $kind): View
+    {
+        $query = $this->scopeToAccessibleSites(FinancePayment::query(), 'site_id', true)
+            ->with(['customer', 'supplier', 'bankAccount', 'cashInHand.user', 'order', 'salesInvoice', 'purchase'])
+            ->whereIn('kind', [FinancePayment::KIND_CUSTOMER_RECEIPT, FinancePayment::KIND_SUPPLIER_PAYMENT]);
+
+        if ($kind) {
+            $query->where('kind', $kind);
+        } elseif ($filterKind = $request->input('kind')) {
+            $query->where('kind', $filterKind);
         }
 
         if ($customerId = $request->input('customer_id')) {
@@ -135,8 +234,11 @@ class ErpPaymentController extends Controller
         if ($supplierId = $request->input('supplier_id')) {
             $query->where('supplier_id', $supplierId);
         }
-        if ($method = $request->input('payment_method')) {
-            $query->where('payment_method', $method);
+        if ($status = $request->input('status')) {
+            $query->where('status', $status);
+        }
+        if ($method = $request->input('method')) {
+            $query->where('method', $method);
         }
         if ($from = $request->input('date_from')) {
             $query->whereDate('payment_date', '>=', $from);
@@ -146,7 +248,8 @@ class ErpPaymentController extends Controller
         }
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search): void {
-                $q->where('reference_no', 'like', "%{$search}%")
+                $q->where('number', 'like', "%{$search}%")
+                    ->orWhere('reference', 'like', "%{$search}%")
                     ->orWhere('notes', 'like', "%{$search}%")
                     ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"))
                     ->orWhereHas('supplier', fn ($sq) => $sq->where('name', 'like', "%{$search}%"));
@@ -156,15 +259,20 @@ class ErpPaymentController extends Controller
         $payments = $query->latest('payment_date')->latest('id')->paginate(15)->withQueryString();
         $customers = Customer::query()->orderBy('name')->get();
         $suppliers = Supplier::query()->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
         $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
+
+        $partyType = match ($kind) {
+            FinancePayment::KIND_CUSTOMER_RECEIPT => 'customer',
+            FinancePayment::KIND_SUPPLIER_PAYMENT => 'supplier',
+            default => null,
+        };
 
         return view('company.payments.index', compact(
             'payments',
             'customers',
             'suppliers',
-            'bankAccounts',
             'partyType',
+            'kind',
             'defaultCurrencyCode'
         ));
     }

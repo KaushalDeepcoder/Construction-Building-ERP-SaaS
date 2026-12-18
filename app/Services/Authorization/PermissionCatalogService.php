@@ -28,7 +28,7 @@ class PermissionCatalogService
             'site_budgets' => [
                 'label' => 'Site Budgets',
                 'subscription_module' => 'budgets',
-                'actions' => ['view', 'create', 'edit'],
+                'actions' => ['view', 'create', 'edit', 'delete'],
             ],
             'customers' => [
                 'label' => 'Customers',
@@ -73,7 +73,7 @@ class PermissionCatalogService
             'purchases' => [
                 'label' => 'Purchases & Returns',
                 'subscription_module' => 'purchases',
-                'actions' => ['view', 'create', 'edit', 'approve'],
+                'actions' => ['view', 'create', 'edit', 'delete', 'approve'],
             ],
             'orders' => [
                 'label' => 'Orders & LPOs',
@@ -88,7 +88,7 @@ class PermissionCatalogService
             'invoices' => [
                 'label' => 'Invoices',
                 'subscription_module' => 'sales',
-                'actions' => ['view', 'create', 'approve', 'export'],
+                'actions' => ['view', 'create', 'edit', 'delete', 'approve', 'export'],
             ],
             'wastage' => [
                 'label' => 'Wastage',
@@ -98,17 +98,17 @@ class PermissionCatalogService
             'expenses' => [
                 'label' => 'Expenses',
                 'subscription_module' => 'expenses',
-                'actions' => ['view', 'create'],
+                'actions' => ['view', 'create', 'edit', 'delete'],
             ],
             'accounts' => [
                 'label' => 'Accounts & Bank',
                 'subscription_module' => 'accounting',
-                'actions' => ['view', 'create', 'edit', 'approve'],
+                'actions' => ['view', 'create', 'edit', 'delete', 'approve'],
             ],
             'payments' => [
                 'label' => 'Payments & Statements',
                 'subscription_module' => 'payments',
-                'actions' => ['view', 'create'],
+                'actions' => ['view', 'create', 'delete'],
             ],
             'reports' => [
                 'label' => 'Reports & Analytics',
@@ -234,8 +234,8 @@ class PermissionCatalogService
                     'dashboard.view',
                     'customers.view', 'suppliers.view',
                     'purchases.view', 'orders.view', 'sales.view',
-                    'invoices.view', 'invoices.create', 'invoices.approve', 'invoices.export',
-                    'expenses.view', 'expenses.create',
+                    'invoices.view', 'invoices.create', 'invoices.edit', 'invoices.approve', 'invoices.export',
+                    'expenses.view', 'expenses.create', 'expenses.edit',
                     'accounts.view', 'accounts.create', 'accounts.edit', 'accounts.approve',
                     'payments.view', 'payments.create',
                     'reports.view', 'reports.export',
@@ -254,6 +254,7 @@ class PermissionCatalogService
                     'inventory.view',
                     'orders.view', 'orders.create', 'orders.edit',
                     'wastage.view', 'wastage.create',
+                    'expenses.view', 'expenses.create',
                     'reports.view',
                 ],
             ],

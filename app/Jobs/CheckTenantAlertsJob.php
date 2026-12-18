@@ -3,18 +3,24 @@
 namespace App\Jobs;
 
 use App\Jobs\Concerns\TenantAwareJob;
+use App\Models\Company;
 use App\Models\InventoryStock;
-use App\Models\SiteBudget;
+use App\Models\Site;
 use App\Models\User;
 use App\Notifications\LowStockAlertNotification;
 use App\Notifications\SiteBudgetAlertNotification;
+use App\Services\CompanyContext;
+use App\Services\Erp\SiteFinanceService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification;
 
 class CheckTenantAlertsJob implements ShouldQueue
 {
     use Queueable, TenantAwareJob;
+
+    private const ALERT_RATIO = 0.9;
 
     public function __construct(int $tenantId)
     {
@@ -48,21 +54,41 @@ class CheckTenantAlertsJob implements ShouldQueue
                 ));
             }
 
-            $budgetAlerts = SiteBudget::query()
-                ->with('site')
-                ->where('allocated_amount', '>', 0)
-                ->whereRaw('spent_amount >= (allocated_amount * 0.9)')
-                ->get();
-
-            foreach ($budgetAlerts as $budget) {
-                Notification::send($users, new SiteBudgetAlertNotification(
-                    (int) $this->tenantId,
-                    (string) $budget->site?->name,
-                    $budget->cost_head,
-                    (float) $budget->allocated_amount,
-                    (float) $budget->spent_amount
-                ));
+            $companyIds = Company::withoutGlobalScopes()->where('tenant_id', $this->tenantId)->pluck('id');
+            foreach ($companyIds as $companyId) {
+                app(CompanyContext::class)->runFor((int) $companyId, fn () => $this->sendBudgetAlerts($users));
             }
         });
+    }
+
+    /**
+     * Alerts when a site has used 90% of its total budget or of any cost head (actuals from source documents).
+     *
+     * @param  Collection<int, User>  $users
+     */
+    private function sendBudgetAlerts(Collection $users): void
+    {
+        $finance = app(SiteFinanceService::class);
+        $siteIds = Site::query()->where('budget_base_amount', '>', 0)
+            ->orWhereHas('budgets', fn ($q) => $q->where('allocated_amount', '>', 0))
+            ->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $overview = $finance->overview($siteIds);
+
+        foreach (Site::query()->whereIn('id', $siteIds)->get() as $site) {
+            $summary = $overview[$site->id];
+            $alerts = [];
+            if ($summary['budget'] > 0 && $summary['spent'] >= $summary['budget'] * self::ALERT_RATIO) {
+                $alerts[] = ['Total budget', $summary['budget'], $summary['spent']];
+            }
+            foreach ($finance->costHeads($site, $summary) as $row) {
+                if ($row['head'] && $row['allocated'] > 0 && $row['actual'] >= $row['allocated'] * self::ALERT_RATIO) {
+                    $alerts[] = [$row['label'], $row['allocated'], $row['actual']];
+                }
+            }
+
+            foreach ($alerts as [$head, $allocated, $spent]) {
+                Notification::send($users, new SiteBudgetAlertNotification((int) $this->tenantId, (string) $site->name, $head, $allocated, $spent));
+            }
+        }
     }
 }

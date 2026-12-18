@@ -4,6 +4,9 @@
 @import 'tw-animate-css';
 @import './components/erp.css';
 @import './components/inventory-report.css';
+@import './components/profit-loss-report.css';
+@import './components/site-finance.css';
+
 
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';

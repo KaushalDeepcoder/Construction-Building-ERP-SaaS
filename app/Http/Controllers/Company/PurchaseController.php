@@ -2,9 +2,13 @@
 
 namespace App\Http\Controllers\Company;
 
+use App\Http\Controllers\Concerns\InteractsWithSiteAccess;
+use App\Http\Controllers\Concerns\ValidatesCompanyRecords;
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Models\CashInHand;
 use App\Models\CompanyCurrency;
+use App\Models\InvoiceSettlement;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
@@ -13,6 +17,7 @@ use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
+use App\Services\Erp\FinancePaymentService;
 use App\Services\Erp\PurchaseToOrderService;
 use App\Services\Erp\SiteStockService;
 use App\Services\ErpLedgerService;
@@ -21,16 +26,18 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
 
 class PurchaseController extends Controller
 {
+    use InteractsWithSiteAccess, ValidatesCompanyRecords;
+
     public function index(Request $request, CompanyContext $companyContext, CurrencyService $currencyService): View
     {
         $query = Purchase::query()->with(['supplier', 'warehouse', 'site', 'generatedOrder']);
+        $this->scopeToAccessibleSites($query);
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(function ($q) use ($search): void {
@@ -55,7 +62,7 @@ class PurchaseController extends Controller
         $purchases = $query->latest('id')->paginate(15)->withQueryString();
         $suppliers = Supplier::query()->orderBy('name')->get();
         $warehouses = Warehouse::query()->orderBy('name')->get();
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = $this->accessibleSites();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
         return view('company.purchases.index', compact(
@@ -71,9 +78,10 @@ class PurchaseController extends Controller
     public function create(CompanyContext $companyContext, CurrencyService $currencyService): View
     {
         $suppliers = Supplier::query()->where('is_active', true)->orderBy('name')->get();
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = $this->accessibleSites();
         $products = Product::query()->where('is_active', true)->with(['category', 'unit', 'images'])->orderBy('name')->get();
-        $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
+        $bankAccounts = BankAccount::query()->where('is_active', true)->orderBy('bank_name')->get();
+        $cashInHandHolders = $this->scopeToAccessibleSites(CashInHand::query()->with(['user', 'site'])->where('is_active', true))->orderBy('id')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $defaultVatPercent = (float) ($companyContext->getCompany()?->vat_percent ?? 0);
         $nextPurchaseNumber = $this->generatePurchaseNumber($companyContext->getCompany()?->tenant_id);
@@ -83,6 +91,7 @@ class PurchaseController extends Controller
             'sites',
             'products',
             'bankAccounts',
+            'cashInHandHolders',
             'enabledCurrencies',
             'defaultCurrencyCode',
             'defaultVatPercent',
@@ -95,7 +104,8 @@ class PurchaseController extends Controller
         TenantContext $context,
         CompanyContext $companyContext,
         CurrencyService $currencyService,
-        ErpLedgerService $ledger
+        ErpLedgerService $ledger,
+        FinancePaymentService $payments
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
@@ -108,9 +118,9 @@ class PurchaseController extends Controller
 
         $validated = $request->validate([
             'reference_no' => ['required', 'string', 'max:60', Rule::unique('purchases', 'reference_no')->where('tenant_id', $tenantId)->whereNull('deleted_at')],
-            'supplier_id' => ['required', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
-            'warehouse_id' => ['nullable', Rule::exists('warehouses', 'id')->where('tenant_id', $tenantId)],
-            'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
+            'supplier_id' => ['required', $this->companyExists('suppliers')],
+            'warehouse_id' => ['nullable', $this->companyExists('warehouses')],
+            'site_id' => ['required', $this->companyExists('sites')],
             'purchase_date' => ['required', 'date'],
             'currency' => ['nullable', 'string', 'max:10', Rule::in($allowedCodes)],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
@@ -128,10 +138,13 @@ class PurchaseController extends Controller
             'unit_price' => ['required_without:items', 'numeric', 'min:0'],
             'payment_status' => ['nullable', Rule::in(['unpaid', 'partial', 'paid'])],
             'payment_amount' => ['nullable', 'numeric', 'min:0'],
-            'payment_method' => ['nullable', 'string', 'max:50'],
-            'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
+            'payment_method' => ['nullable', Rule::in(['bank_transfer', 'cash', 'cheque', 'upi'])],
+            'bank_account_id' => ['nullable', $this->companyExists('bank_accounts')],
+            'cash_in_hand_id' => ['nullable', $this->companyExists('cash_in_hands')],
             'payment_reference' => ['nullable', 'string', 'max:60'],
         ]);
+
+        $this->assertSiteSelectable((int) $validated['site_id']);
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
@@ -146,35 +159,48 @@ class PurchaseController extends Controller
         if ($paymentStatus !== 'unpaid' && $paymentMethod !== 'cash' && empty($validated['bank_account_id'])) {
             return back()->withInput()->withErrors(['bank_account_id' => 'Please select a bank account for this payment method.']);
         }
+        if ($paymentStatus !== 'unpaid' && $paymentMethod === 'cash' && empty($validated['cash_in_hand_id'])) {
+            return back()->withInput()->withErrors(['cash_in_hand_id' => 'Please select the cash in-hand holder paying this bill.']);
+        }
 
-        $purchase = $ledger->recordPurchase($tenantId, $validated, (int) $request->user()->id);
+        $userId = (int) $request->user()->id;
+        $purchase = DB::transaction(function () use ($ledger, $payments, $tenantId, $validated, $paymentStatus, $paymentMethod, $userId): Purchase {
+            $purchase = $ledger->recordPurchase($tenantId, $validated, $userId);
+
+            $defaultTotal = $purchase->toDefaultAmount((float) $purchase->total_amount);
+            $payNowInPurchaseCurrency = round((float) ($validated['payment_amount'] ?? 0), 2);
+            $payNow = match ($paymentStatus) {
+                'paid' => $defaultTotal,
+                'partial' => min($defaultTotal, $purchase->toDefaultAmount($payNowInPurchaseCurrency)),
+                default => 0.0,
+            };
+
+            if ($payNow >= 0.01) {
+                $payments->paySupplierBill(
+                    $purchase,
+                    $payNow,
+                    match ($paymentMethod) {
+                        'cash' => 'cash_in_hand',
+                        'cheque' => 'cheque',
+                        'upi' => 'phone',
+                        default => 'transfer',
+                    },
+                    $paymentMethod === 'cash' ? null : (int) $validated['bank_account_id'],
+                    $paymentMethod === 'cash' ? (int) $validated['cash_in_hand_id'] : null,
+                    trim((string) ($validated['payment_reference'] ?? '')) ?: null,
+                    $userId
+                );
+            }
+
+            return $purchase;
+        });
 
         $message = 'Purchase recorded and stock updated.';
         if ($purchase->generatedOrder) {
             $message .= " Converted to Order #{$purchase->generatedOrder->order_number}.";
         }
-
-        $defaultTotal = $purchase->toDefaultAmount((float) $purchase->total_amount);
-        $payNowInPurchaseCurrency = round((float) ($validated['payment_amount'] ?? 0), 2);
-        $payNow = match ($paymentStatus) {
-            'paid' => $defaultTotal,
-            'partial' => min($defaultTotal, $purchase->toDefaultAmount($payNowInPurchaseCurrency)),
-            default => 0.0,
-        };
-
-        if ($payNow >= 0.01) {
-            $payRef = trim((string) ($validated['payment_reference'] ?? '')) ?: ('PAY-'.strtoupper(Str::random(6)));
-            $ledger->recordPayment([
-                'reference_no' => $payRef,
-                'party_type' => 'supplier',
-                'supplier_id' => $purchase->supplier_id,
-                'bank_account_id' => $paymentMethod === 'cash' ? null : ($validated['bank_account_id'] ?? null),
-                'amount' => $payNow,
-                'payment_date' => $purchase->purchase_date,
-                'payment_method' => $paymentMethod,
-                'notes' => "Purchase #{$purchase->reference_no}",
-            ]);
-            $message .= ' Payment recorded.';
+        if ($paymentStatus !== 'unpaid') {
+            $message .= ' Supplier payment recorded.';
         }
 
         return redirect()->route('company.purchases.index')->with('status', $message);
@@ -182,6 +208,7 @@ class PurchaseController extends Controller
 
     public function show(Purchase $purchase, CompanyContext $companyContext): View
     {
+        $this->abortUnlessSiteAccessible($purchase->site_id);
         $purchase->load(['supplier', 'warehouse', 'site', 'items.product.unit', 'generatedOrder']);
         $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
 
@@ -190,9 +217,10 @@ class PurchaseController extends Controller
 
     public function edit(Purchase $purchase, CompanyContext $companyContext, CurrencyService $currencyService): View
     {
+        $this->abortUnlessSiteAccessible($purchase->site_id);
         $purchase->load(['items.product.category', 'items.product.unit', 'items.product.images']);
         $suppliers = Supplier::query()->orderBy('name')->get();
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = $this->accessibleSites();
         $products = Product::query()->with(['category', 'unit', 'images'])->orderBy('name')->get();
         $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
@@ -219,6 +247,7 @@ class PurchaseController extends Controller
         ErpLedgerService $ledger,
         PurchaseToOrderService $purchaseToOrder
     ): RedirectResponse {
+        $this->abortUnlessSiteAccessible($purchase->site_id);
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
         abort_unless($company, 403);
@@ -230,9 +259,9 @@ class PurchaseController extends Controller
 
         $validated = $request->validate([
             'reference_no' => ['required', 'string', 'max:60', Rule::unique('purchases', 'reference_no')->where('tenant_id', $tenantId)->whereNull('deleted_at')->ignore($purchase->id)],
-            'supplier_id' => ['required', Rule::exists('suppliers', 'id')->where('tenant_id', $tenantId)],
-            'warehouse_id' => ['nullable', Rule::exists('warehouses', 'id')->where('tenant_id', $tenantId)],
-            'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
+            'supplier_id' => ['required', $this->companyExists('suppliers')],
+            'warehouse_id' => ['nullable', $this->companyExists('warehouses')],
+            'site_id' => ['required', $this->companyExists('sites')],
             'purchase_date' => ['required', 'date'],
             'currency' => ['required', 'string', 'max:10', Rule::in($allowedCodes)],
             'exchange_rate' => ['nullable', 'numeric', 'gt:0'],
@@ -246,16 +275,26 @@ class PurchaseController extends Controller
             'items.*.unit_price' => ['required', 'numeric', 'min:0'],
         ]);
 
+        $this->assertSiteSelectable((int) $validated['site_id']);
+
         $currency = strtoupper(trim((string) $validated['currency']));
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
+
+        $settled = (float) InvoiceSettlement::query()->where('source_type', 'product_purchase')->where('source_id', $purchase->id)->sum('amount');
+        if ($settled > 0.009 && (int) $validated['supplier_id'] !== (int) $purchase->supplier_id) {
+            return back()->withInput()->withErrors(['supplier_id' => 'The supplier cannot change because payments are already allocated to this bill.']);
+        }
+        $newSubtotal = collect($validated['items'])->sum(fn (array $item): float => round((float) $item['quantity'] * (float) $item['unit_price'], 2));
+        $newTotal = $newSubtotal + (float) ($validated['other_charges'] ?? 0) + round($newSubtotal * ((float) ($validated['vat_percent'] ?? 0) / 100), 2);
+        if ($settled > 0.009 && round($newTotal * $exchangeRate, 2) + 0.009 < $settled) {
+            return back()->withInput()->withErrors(['items' => 'The bill total cannot be lower than the '.number_format($settled, 2).' already paid against it.']);
+        }
 
         $userId = (int) $request->user()->id;
         DB::transaction(function () use ($purchase, $validated, $currency, $exchangeRate, $tenantId, $ledger, $purchaseToOrder, $company, $userId): void {
             $purchase->load('items.product');
             $oldSiteId = (int) $purchase->site_id;
             $oldWarehouseId = (int) $purchase->warehouse_id;
-            $oldSupplierId = (int) $purchase->supplier_id;
-            $oldDefaultTotal = $purchase->toDefaultAmount((float) $purchase->total_amount);
 
             if ($oldSiteId > 0) {
                 $siteStock = app(SiteStockService::class);
@@ -268,7 +307,6 @@ class PurchaseController extends Controller
                     $ledger->adjustStock($tenantId, $oldWarehouseId, (int) $oldItem->product_id, -(float) $oldItem->quantity);
                 }
             }
-            Supplier::query()->whereKey($oldSupplierId)->decrement('current_balance', $oldDefaultTotal);
 
             $subtotal = 0.0;
             foreach ($validated['items'] as $item) {
@@ -321,8 +359,6 @@ class PurchaseController extends Controller
                 }
             }
 
-            Supplier::query()->whereKey($validated['supplier_id'])->increment('current_balance', $purchase->toDefaultAmount($total));
-
             $purchaseToOrder->syncForPurchase($purchase->fresh());
         });
 
@@ -331,6 +367,11 @@ class PurchaseController extends Controller
 
     public function destroy(Purchase $purchase, TenantContext $context, ErpLedgerService $ledger, PurchaseToOrderService $purchaseToOrder): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($purchase->site_id);
+        if (InvoiceSettlement::query()->where('source_type', 'product_purchase')->where('source_id', $purchase->id)->exists()) {
+            return back()->withErrors(['purchase' => "Cannot delete purchase #{$purchase->reference_no} because supplier payments are allocated to it."]);
+        }
+
         try {
             DB::transaction(function () use ($purchase, $context, $ledger, $purchaseToOrder): void {
                 $purchaseToOrder->handlePurchaseDeleting($purchase);
@@ -349,7 +390,6 @@ class PurchaseController extends Controller
                     }
                 }
 
-                Supplier::query()->whereKey($purchase->supplier_id)->decrement('current_balance', $purchase->toDefaultAmount((float) $purchase->total_amount));
                 $purchase->delete();
             });
         } catch (RuntimeException $e) {

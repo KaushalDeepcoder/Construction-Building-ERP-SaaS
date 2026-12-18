@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Permission;
+use App\Services\Authorization\PermissionCatalogService;
 use Illuminate\Database\Seeder;
 
 class PermissionSeeder extends Seeder
@@ -40,5 +41,7 @@ class PermissionSeeder extends Seeder
                 );
             }
         }
+
+        app(PermissionCatalogService::class)->sync();
     }
 }

@@ -12,7 +12,7 @@
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h1 class="text-2xl font-bold">{{ $pageTitle }}</h1>
-            <p class="text-sm text-gray-500">Record and track {{ $partyType ? $partyType : 'customer & supplier' }} payments and balances.</p>
+            <p class="text-sm text-gray-500">Draft → confirm. Confirmed payments settle invoices/bills, update bank/cash, and post journals.</p>
         </div>
         <div class="flex items-center gap-2">
             @if (! $partyType)
@@ -33,9 +33,9 @@
     @endif
 
     @php
-        $payActiveCount = collect(['date_from', 'date_to'])->filter(fn ($k) => filled(request($k)))->count();
+        $payActiveCount = collect(['date_from', 'date_to', 'status'])->filter(fn ($k) => filled(request($k)))->count();
     @endphp
-    <x-erp.filter-toolbar :action="$indexRoute" searchPlaceholder="Search ref #, party, notes..." :resetUrl="$indexRoute" :hasAdvanced="true" :activeCount="$payActiveCount">
+    <x-erp.filter-toolbar :action="$indexRoute" searchPlaceholder="Search number, party, notes..." :resetUrl="$indexRoute" :hasAdvanced="true" :activeCount="$payActiveCount">
         @if ($partyType === 'customer')
             <select name="customer_id" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
                 <option value="">All Customers</option>
@@ -51,12 +51,18 @@
                 @endforeach
             </select>
         @else
-            <select name="party_type" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                <option value="">All Parties</option>
-                <option value="customer" @selected(request('party_type') === 'customer')>Customer</option>
-                <option value="supplier" @selected(request('party_type') === 'supplier')>Supplier</option>
+            <select name="kind" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                <option value="">All Types</option>
+                <option value="customer_receipt" @selected(request('kind') === 'customer_receipt')>Customer Receipt</option>
+                <option value="supplier_payment" @selected(request('kind') === 'supplier_payment')>Supplier Payment</option>
             </select>
         @endif
+
+        <select name="status" class="h-10 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">All Status</option>
+            <option value="draft" @selected(request('status') === 'draft')>Draft</option>
+            <option value="confirmed" @selected(request('status') === 'confirmed')>Confirmed</option>
+        </select>
 
         <x-slot:advanced>
             <div>
@@ -75,36 +81,60 @@
             <thead class="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
                     <th class="px-5 py-3">Date</th>
-                    <th class="px-5 py-3">Reference #</th>
+                    <th class="px-5 py-3">Number</th>
                     <th class="px-5 py-3">{{ $partyType === 'customer' ? 'Customer' : ($partyType === 'supplier' ? 'Supplier' : 'Party') }}</th>
+                    <th class="px-5 py-3">Document</th>
                     <th class="px-5 py-3">Method</th>
-                    <th class="px-5 py-3">Bank Account</th>
                     <th class="px-5 py-3">Amount</th>
-                    <th class="px-5 py-3">Notes</th>
+                    <th class="px-5 py-3">Status</th>
                     <th class="px-5 py-3 text-right">Actions</th>
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
                 @forelse ($payments as $pay)
+                    @php
+                        $docLabel = $pay->order?->order_number
+                            ?? $pay->salesInvoice?->number
+                            ?? $pay->purchase?->reference_no
+                            ?? '-';
+                        $isInflow = $pay->kind === \App\Models\FinancePayment::KIND_CUSTOMER_RECEIPT;
+                    @endphp
                     <tr>
                         <td class="px-5 py-3 text-xs text-gray-600 dark:text-gray-300">{{ \App\Support\DateFormat::format($pay->payment_date) }}</td>
-                        <td class="px-5 py-3 font-medium">{{ $pay->reference_no }}</td>
+                        <td class="px-5 py-3 font-medium">
+                            <a href="{{ route('company.payments.show', $pay) }}" class="text-brand-600 hover:underline">{{ $pay->number }}</a>
+                        </td>
                         <td class="px-5 py-3">
-                            {{ $pay->party_type === 'customer' ? ($pay->customer?->name ?? '-') : ($pay->supplier?->name ?? '-') }}
+                            {{ $isInflow ? ($pay->customer?->name ?? '-') : ($pay->supplier?->name ?? '-') }}
                             @if (! $partyType)
-                                <span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase text-gray-600 dark:bg-gray-800 dark:text-gray-300">{{ $pay->party_type }}</span>
+                                <span class="ml-1 rounded bg-gray-100 px-1.5 py-0.5 text-[10px] uppercase text-gray-600 dark:bg-gray-800 dark:text-gray-300">{{ $isInflow ? 'customer' : 'supplier' }}</span>
                             @endif
                         </td>
-                        <td class="px-5 py-3 capitalize">{{ str_replace('_', ' ', $pay->payment_method) }}</td>
-                        <td class="px-5 py-3">{{ $pay->bankAccount?->bank_name ?? 'Cash' }}</td>
-                        <td class="px-5 py-3 font-medium {{ $pay->direction === 'inflow' ? 'text-success-600' : 'text-error-600' }}">
-                            {{ \App\Support\Money::format($pay->amount, $defaultCurrencyCode) }}
+                        <td class="px-5 py-3 font-mono text-xs">{{ $docLabel }}</td>
+                        <td class="px-5 py-3 capitalize">
+                            {{ str_replace('_', ' ', $pay->method) }}
+                            <div class="text-[11px] text-gray-500">{{ $pay->bankAccount?->bank_name ?? ($pay->cashInHand?->user?->name ? 'Cash: '.$pay->cashInHand->user->name : '') }}</div>
                         </td>
-                        <td class="px-5 py-3 text-xs text-gray-500">{{ \Illuminate\Support\Str::limit($pay->notes, 35) ?: '-' }}</td>
+                        <td class="px-5 py-3 font-medium {{ $isInflow ? 'text-success-600' : 'text-error-600' }}">
+                            {{ \App\Support\Money::format($pay->amount, $defaultCurrencyCode) }}
+                            @if ($pay->settledAmount() > (float) $pay->amount + 0.009)
+                                <div class="text-[11px] font-normal text-gray-500">Settle {{ \App\Support\Money::format($pay->settledAmount(), $defaultCurrencyCode) }}</div>
+                            @endif
+                        </td>
+                        <td class="px-5 py-3">
+                            <span @class([
+                                'rounded px-2 py-0.5 text-[11px] font-semibold uppercase',
+                                'bg-amber-50 text-amber-700' => $pay->status === 'draft',
+                                'bg-success-50 text-success-700' => $pay->status === 'confirmed',
+                            ])>{{ $pay->status }}</span>
+                        </td>
                         <td class="px-5 py-3 text-right whitespace-nowrap">
                             <x-erp.action-buttons
-                                :deleteUrl="route('company.payments.destroy', $pay)"
-                                :deleteConfirm="'Delete payment ' . $pay->reference_no . ' and reverse balances?'"
+                                :viewUrl="route('company.payments.show', $pay)"
+                                :confirmUrl="$pay->status === 'draft' ? route('company.payments.confirm', $pay) : null"
+                                confirmTitle="Confirm Payment"
+                                :deleteUrl="$pay->status === 'draft' ? route('company.payments.destroy', $pay) : null"
+                                :deleteConfirm="'Delete draft payment ' . $pay->number . '?'"
                             />
                         </td>
                     </tr>

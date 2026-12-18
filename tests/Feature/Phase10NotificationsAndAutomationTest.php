@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Jobs\CheckTenantAlertsJob;
 use App\Jobs\SendSubscriptionExpiryRemindersJob;
+use App\Models\Expense;
 use App\Models\InventoryStock;
 use App\Models\Product;
 use App\Models\Site;
@@ -135,7 +136,11 @@ class Phase10NotificationsAndAutomationTest extends TestCase
         $prodA = Product::create(['tenant_id' => $tenantA->id, 'sku' => 'SKU-A', 'name' => 'Bricks', 'purchase_price' => 10, 'selling_price' => 15, 'reorder_level' => 50]);
 
         InventoryStock::create(['tenant_id' => $tenantA->id, 'warehouse_id' => $whA->id, 'product_id' => $prodA->id, 'quantity' => 10]);
-        SiteBudget::create(['tenant_id' => $tenantA->id, 'site_id' => $siteA->id, 'cost_head' => 'Labor', 'allocated_amount' => 1000, 'spent_amount' => 950]);
+        SiteBudget::create(['tenant_id' => $tenantA->id, 'site_id' => $siteA->id, 'cost_head' => 'Labor', 'allocated_amount' => 1000]);
+        Expense::create([
+            'tenant_id' => $tenantA->id, 'site_id' => $siteA->id, 'category' => 'Labor', 'title' => 'Crew',
+            'amount' => 950, 'base_currency_amount' => 950, 'expense_date' => now()->toDateString(), 'payment_method' => 'cash',
+        ]);
 
         (new CheckTenantAlertsJob($tenantA->id))->handle();
 

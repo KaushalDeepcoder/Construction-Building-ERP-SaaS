@@ -2,10 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\BankAccount;
-use App\Models\Customer;
-use App\Models\ErpPayment;
-use App\Models\Expense;
 use App\Models\InventoryStock;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -14,8 +10,6 @@ use App\Models\PurchaseReturn;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SaleReturn;
-use App\Models\SiteBudget;
-use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Models\WarehouseTransfer;
 use App\Models\Wastage;
@@ -129,8 +123,6 @@ class ErpLedgerService
                 }
             }
 
-            Supplier::query()->whereKey($data['supplier_id'])->increment('current_balance', $purchase->toDefaultAmount($total));
-
             app(PurchaseToOrderService::class)->syncForPurchase($purchase);
 
             return $purchase->fresh(['generatedOrder', 'items.product']);
@@ -161,8 +153,6 @@ class ErpLedgerService
                 'return_date' => $data['return_date'],
                 'reason' => $data['reason'] ?? null,
             ]);
-
-            Supplier::query()->whereKey($data['supplier_id'])->decrement('current_balance', $total);
 
             return $return;
         });
@@ -204,8 +194,6 @@ class ErpLedgerService
                 'line_total' => $subtotal,
             ]);
 
-            Customer::query()->whereKey($data['customer_id'])->increment('current_balance', $total);
-
             return $sale;
         });
     }
@@ -235,8 +223,6 @@ class ErpLedgerService
                 'reason' => $data['reason'] ?? null,
             ]);
 
-            Customer::query()->whereKey($data['customer_id'])->decrement('current_balance', $total);
-
             return $return;
         });
     }
@@ -265,69 +251,6 @@ class ErpLedgerService
                 'wastage_date' => $data['wastage_date'],
                 'reason' => $data['reason'] ?? null,
             ]);
-        });
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    public function recordExpense(array $data): Expense
-    {
-        return DB::transaction(function () use ($data): Expense {
-            $amount = (float) $data['amount'];
-            $rate = (float) ($data['exchange_rate'] ?? 1.0);
-            if ($rate <= 0) {
-                $rate = 1.0;
-            }
-            $defaultAmount = isset($data['default_amount'])
-                ? round((float) $data['default_amount'], 2)
-                : round($amount * $rate, 2);
-
-            $data['currency'] = strtoupper(trim((string) ($data['currency'] ?? 'USD'))) ?: 'USD';
-            $data['exchange_rate'] = $rate;
-            $data['default_amount'] = $defaultAmount;
-
-            $expense = Expense::create($data);
-
-            if (! empty($data['bank_account_id'])) {
-                BankAccount::query()->whereKey($data['bank_account_id'])->decrement('current_balance', $defaultAmount);
-            }
-
-            if (! empty($data['site_id'])) {
-                SiteBudget::query()
-                    ->where('site_id', $data['site_id'])
-                    ->where('cost_head', $data['category'])
-                    ->increment('spent_amount', $defaultAmount);
-            }
-
-            return $expense;
-        });
-    }
-
-    /**
-     * @param  array<string, mixed>  $data
-     */
-    public function recordPayment(array $data): ErpPayment
-    {
-        return DB::transaction(function () use ($data): ErpPayment {
-            $amount = (float) $data['amount'];
-            $direction = $data['party_type'] === 'customer' ? 'inflow' : 'outflow';
-
-            $payment = ErpPayment::create($data + ['direction' => $direction]);
-
-            if ($data['party_type'] === 'customer' && ! empty($data['customer_id'])) {
-                Customer::query()->whereKey($data['customer_id'])->decrement('current_balance', $amount);
-                if (! empty($data['bank_account_id'])) {
-                    BankAccount::query()->whereKey($data['bank_account_id'])->increment('current_balance', $amount);
-                }
-            } elseif ($data['party_type'] === 'supplier' && ! empty($data['supplier_id'])) {
-                Supplier::query()->whereKey($data['supplier_id'])->decrement('current_balance', $amount);
-                if (! empty($data['bank_account_id'])) {
-                    BankAccount::query()->whereKey($data['bank_account_id'])->decrement('current_balance', $amount);
-                }
-            }
-
-            return $payment;
         });
     }
 

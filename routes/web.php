@@ -317,6 +317,7 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
 
                 Route::get('cash-in-hand', [CompanyCashInHandController::class, 'index'])->middleware('permission:accounts.view')->name('cash-in-hand.index');
                 Route::post('cash-in-hand', [CompanyCashInHandController::class, 'store'])->middleware('permission:accounts.create')->name('cash-in-hand.store');
+                Route::get('cash-in-hand/statement', [CompanyCashInHandController::class, 'statement'])->middleware('permission:accounts.view')->name('cash-in-hand.statement');
                 Route::get('cash-in-hand/{cashInHand}', [CompanyCashInHandController::class, 'show'])->middleware('permission:accounts.view')->name('cash-in-hand.show');
                 Route::patch('cash-in-hand/{cashInHand}/toggle-status', [CompanyCashInHandController::class, 'toggleStatus'])->middleware('permission:accounts.edit')->name('cash-in-hand.toggle-status');
                 Route::post('cash-in-hand/{cashInHand}/transaction', [CompanyCashInHandController::class, 'recordTransaction'])->middleware('permission:accounts.create')->name('cash-in-hand.transaction');
@@ -332,6 +333,9 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
             Route::middleware('module:payments')->group(function () {
                 Route::get('payments', [CompanyErpPaymentController::class, 'index'])->middleware('permission:payments.view')->name('payments.index');
                 Route::post('payments', [CompanyErpPaymentController::class, 'store'])->middleware('permission:payments.create')->name('payments.store');
+                Route::get('payments/open-documents', [CompanyErpPaymentController::class, 'openDocuments'])->middleware('permission:payments.create')->name('payments.open-documents');
+                Route::get('payments/{payment}', [CompanyErpPaymentController::class, 'show'])->middleware('permission:payments.view')->name('payments.show');
+                Route::post('payments/{payment}/confirm', [CompanyErpPaymentController::class, 'confirm'])->middleware('permission:payments.create')->name('payments.confirm');
                 Route::delete('payments/{payment}', [CompanyErpPaymentController::class, 'destroy'])->middleware('permission:payments.delete')->name('payments.destroy');
 
                 Route::get('customer-payments', [CompanyErpPaymentController::class, 'customers'])->middleware('permission:payments.view')->name('customer-payments.index');
@@ -346,6 +350,8 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
             Route::middleware('module:budgets')->group(function () {
                 Route::get('site-budgets', [CompanySiteBudgetController::class, 'index'])->middleware('permission:site_budgets.view')->name('site-budgets.index');
                 Route::post('site-budgets', [CompanySiteBudgetController::class, 'store'])->middleware('permission:site_budgets.create')->name('site-budgets.store');
+                Route::put('site-budgets/{siteBudget}', [CompanySiteBudgetController::class, 'update'])->middleware('permission:site_budgets.edit')->name('site-budgets.update');
+                Route::delete('site-budgets/{siteBudget}', [CompanySiteBudgetController::class, 'destroy'])->middleware('permission:site_budgets.delete')->name('site-budgets.destroy');
             });
 
             Route::middleware('module:reports')->group(function () {
@@ -355,13 +361,13 @@ Route::middleware(['auth', 'tenant.user', 'company.context'])
                 Route::get('reports/stock', [CompanyReportController::class, 'stockReport'])->middleware('permission:reports.view')->name('reports.stock');
                 Route::get('reports/site-stock', [CompanyReportController::class, 'siteStock'])->middleware('permission:reports.view')->name('reports.site-stock');
                 Route::get('reports/daily-orders', [CompanyReportController::class, 'dailyOrders'])->middleware('permission:reports.view')->name('reports.daily-orders');
-                Route::get('reports/wastage-return', [CompanyReportController::class, 'wastageAndReturn'])->middleware('permission:reports.view')->name('reports.wastage-return');
                 Route::get('reports/site-wise', [CompanyReportController::class, 'siteWise'])->middleware('permission:reports.view')->name('reports.site-wise');
                 Route::get('reports/site-products', [CompanyReportController::class, 'siteProducts'])->middleware('permission:reports.view')->name('reports.site-products');
-                Route::get('reports/most-ordered', [CompanyReportController::class, 'mostOrderedMaterial'])->middleware('permission:reports.view')->name('reports.most-ordered');
                 Route::get('reports/supplier-purchase', [CompanyReportController::class, 'supplierPurchase'])->middleware('permission:reports.view')->name('reports.supplier-purchase');
                 Route::get('reports/customer-wise', [CompanyReportController::class, 'customerWise'])->middleware('permission:reports.view')->name('reports.customer-wise');
                 Route::get('reports/profit-loss', [CompanyReportController::class, 'profitLoss'])->middleware('permission:reports.view')->name('reports.profit-loss');
+                Route::get('reports/profit-loss/sites/{site}', [CompanyReportController::class, 'profitLossShow'])->middleware('permission:reports.view')->name('reports.profit-loss.show');
+                Route::get('reports/profit-loss/export/{format}', [CompanyReportController::class, 'profitLossExport'])->middleware('permission:reports.view')->where('format', 'excel|pdf')->name('reports.profit-loss-export');
             });
         });
     });

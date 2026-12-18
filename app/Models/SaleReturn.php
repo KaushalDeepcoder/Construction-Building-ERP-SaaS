@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -9,10 +10,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SaleReturn extends Model
 {
-    use BelongsToTenant, HasFactory;
+    use BelongsToCompany, BelongsToTenant, HasFactory;
 
     protected $fillable = [
-        'tenant_id', 'reference_no', 'sale_id', 'customer_id', 'warehouse_id',
+        'tenant_id', 'company_id', 'reference_no', 'sale_id', 'customer_id', 'warehouse_id',
         'product_id', 'quantity', 'unit_price', 'total_amount', 'return_date', 'reason',
     ];
 

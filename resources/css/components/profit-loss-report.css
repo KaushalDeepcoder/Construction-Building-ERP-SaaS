@@ -1,0 +1,31 @@
+@media print {
+  .profit-loss-print {
+    padding: 0 !important;
+  }
+
+  .profit-loss-print .print-action {
+    display: none !important;
+  }
+
+  .profit-loss-print table {
+    font-size: 9px;
+  }
+
+  .profit-loss-print th,
+  .profit-loss-print td {
+    padding: 4px 5px !important;
+  }
+
+  .profit-loss-report .profit-loss-actions,
+  .profit-loss-report form {
+    display: none !important;
+  }
+
+  body {
+    background: #fff !important;
+  }
+}
+
+.profit-loss-report .tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

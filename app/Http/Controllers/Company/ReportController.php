@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
-use App\Models\ErpPayment;
 use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Purchase;
@@ -17,13 +16,16 @@ use App\Models\Wastage;
 use App\Services\CompanyContext;
 use App\Services\Erp\ErpReportService;
 use App\Services\Erp\InventoryReportService;
+use App\Services\Erp\PartyLedgerService;
+use App\Services\Erp\SiteBudgetProfitLossService;
 use App\Services\SiteAccessService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
-use Illuminate\Http\StreamedResponse;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
 {
@@ -128,11 +130,13 @@ class ReportController extends Controller
         });
 
         $canSeeCompanyWideReports = $request->user()->hasRole(['company-admin','tenant_admin']);
-        $customerSummary = $canSeeCompanyWideReports ? Customer::query()->where('tenant_id',$company->tenant_id)->where('company_id',$company->id)->orderByDesc('current_balance')->take(20)->get()->map(function (Customer $c) use ($company) {
+        $customerSummary = $canSeeCompanyWideReports ? Customer::query()->where('tenant_id',$company->tenant_id)->where('company_id',$company->id)->orderByDesc('current_balance')->take(20)->get()->map(function (Customer $c) {
+            $statement = app(PartyLedgerService::class)->customerStatement($c);
+
             return [
                 'customer' => $c,
-                'sales' => (float) Sale::query()->where('company_id',$company->id)->where('customer_id', $c->id)->sum('total_amount'),
-                'payments' => (float) ErpPayment::query()->where('customer_id', $c->id)->sum('amount'),
+                'sales' => $statement['total_debit'],
+                'payments' => $statement['total_credit'],
             ];
         }) : collect();
 
@@ -200,13 +204,6 @@ class ReportController extends Controller
         return response()->json($reports->dailyOrdersReport($start, $end, $request->integer('site_id') ?: null));
     }
 
-    public function wastageAndReturn(Request $request): JsonResponse
-    {
-        $inventory = app(InventoryReportService::class);
-        [$company, $filters, $siteIds] = $this->inventoryReportContext($request, 'wastage-return', app(SiteAccessService::class));
-        return response()->json($inventory->rows('wastage-return', $filters, $company, $siteIds));
-    }
-
     public function siteWise(Request $request): JsonResponse
     {
         $inventory = app(InventoryReportService::class);
@@ -222,13 +219,6 @@ class ReportController extends Controller
         return response()->json($inventory->rows('site-products', $filters, $company, $siteIds));
     }
 
-    public function mostOrderedMaterial(Request $request): JsonResponse
-    {
-        $inventory = app(InventoryReportService::class);
-        [$company, $filters, $siteIds] = $this->inventoryReportContext($request, 'most-ordered', app(SiteAccessService::class));
-        return response()->json($inventory->rows('most-ordered', $filters, $company, $siteIds));
-    }
-
     public function supplierPurchase(Request $request, ErpReportService $reports): JsonResponse
     {
         return response()->json($reports->supplierPurchaseReport($request->integer('supplier_id') ?: null));
@@ -239,8 +229,188 @@ class ReportController extends Controller
         return response()->json($reports->customerWiseReport($request->integer('customer_id') ?: null));
     }
 
-    public function profitLoss(Request $request, ErpReportService $reports): JsonResponse
+    public function profitLoss(Request $request, SiteBudgetProfitLossService $plService, SiteAccessService $siteAccess): View|JsonResponse|\Illuminate\Http\RedirectResponse
     {
-        return response()->json($reports->siteBudgetProfitLoss($request->integer('site_id') ?: null, $request->input('from'), $request->input('to')));
+        // Legacy UX: site drill-down lives on a dedicated details page.
+        if ($request->filled('site_id') && ! $request->wantsJson()) {
+            return redirect()->route('company.reports.profit-loss.show', array_filter([
+                'site' => $request->integer('site_id'),
+                'year' => $request->input('year'),
+                'from' => $request->input('from'),
+                'to' => $request->input('to'),
+            ]));
+        }
+
+        [$company, $filters, $siteIds, $from, $to, $report, $siteLabel, $year] = $this->profitLossContext($request, $plService, $siteAccess);
+
+        if ($request->wantsJson()) {
+            return response()->json($report);
+        }
+
+        $currencyCode = $company->default_currency_code ?? 'USD';
+        $sites = $siteAccess->queryFor($request->user(), $company)->orderBy('name')->get(['id', 'name']);
+
+        return view('company.reports.profit-loss', compact(
+            'report', 'filters', 'from', 'to', 'siteLabel', 'sites', 'currencyCode', 'year'
+        ));
+    }
+
+    public function profitLossShow(Request $request, Site $site, SiteBudgetProfitLossService $plService, SiteAccessService $siteAccess): View
+    {
+        $company = app(CompanyContext::class)->getCompany();
+        abort_unless($company, 403);
+        abort_unless($siteAccess->canAccess($request->user(), $site, $company), 404);
+
+        $request->merge(['site_id' => $site->id]);
+        [$company, $filters, $siteIds, $from, $to, $report, $siteLabel, $year] = $this->profitLossContext($request, $plService, $siteAccess);
+        $currencyCode = $company->default_currency_code ?? 'USD';
+        $siteRow = $report['sites'][0] ?? null;
+
+        return view('company.reports.profit-loss-show', compact(
+            'site', 'report', 'siteRow', 'filters', 'from', 'to', 'siteLabel', 'currencyCode', 'year'
+        ));
+    }
+
+    public function profitLossExport(Request $request, string $format, SiteBudgetProfitLossService $plService, SiteAccessService $siteAccess): StreamedResponse|View
+    {
+        abort_unless(in_array($format, ['excel', 'pdf'], true), 404);
+        [$company, $filters, $siteIds, $from, $to, $report, $siteLabel] = $this->profitLossContext($request, $plService, $siteAccess);
+        $currencyCode = $company->default_currency_code ?? 'USD';
+
+        if ($format === 'pdf') {
+            return view('company.reports.profit-loss-print', [
+                'report' => $report,
+                'filters' => $filters,
+                'from' => $from,
+                'to' => $to,
+                'siteLabel' => $siteLabel,
+                'currencyCode' => $currencyCode,
+                'title' => 'Profit & Loss',
+            ]);
+        }
+
+        $filename = 'profit-loss-'.$from->format('Ymd').'-'.$to->format('Ymd')
+            .(! empty($filters['site_id']) ? '-site'.$filters['site_id'] : '')
+            .'.csv';
+
+        return new StreamedResponse(function () use ($report, $currencyCode): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, [
+                'Site',
+                'Budget ('.$currencyCode.')',
+                'Purchases ('.$currencyCode.')',
+                'Direct Store Orders ('.$currencyCode.')',
+                'Expenses ('.$currencyCode.')',
+                'Profit / Loss ('.$currencyCode.')',
+            ]);
+            foreach ($report['sites'] as $row) {
+                fputcsv($out, [
+                    $row['site_name'],
+                    number_format($row['budget'], 2, '.', ''),
+                    number_format($row['purchases'], 2, '.', ''),
+                    number_format($row['direct_orders'], 2, '.', ''),
+                    number_format($row['expenses'], 2, '.', ''),
+                    number_format($row['profit_loss'], 2, '.', ''),
+                ]);
+            }
+            $totals = $report['totals'];
+            fputcsv($out, [
+                'Total',
+                number_format($totals['budget'], 2, '.', ''),
+                number_format($totals['purchases'], 2, '.', ''),
+                number_format($totals['direct_orders'], 2, '.', ''),
+                number_format($totals['expenses'], 2, '.', ''),
+                number_format($totals['profit_loss'], 2, '.', ''),
+            ]);
+
+            $details = $report['details'];
+            foreach ([
+                'purchases' => ['Purchases (incl. VAT)', ['Purchase #', 'Date', 'Converted Order', 'Amount ('.$currencyCode.')']],
+                'direct_orders' => ['Direct Store Orders', ['Order #', 'Date', 'Status', 'Amount ('.$currencyCode.')']],
+                'expenses' => ['Site Expenses', ['Reference', 'Date', 'Category', 'Amount ('.$currencyCode.')']],
+            ] as $key => [$title, $headings]) {
+                if ($details[$key] === []) {
+                    continue;
+                }
+                fputcsv($out, []);
+                fputcsv($out, [$title]);
+                fputcsv($out, $headings);
+                foreach ($details[$key] as $detail) {
+                    fputcsv($out, match ($key) {
+                        'purchases' => [
+                            $detail['number'],
+                            $detail['date'],
+                            $detail['order_id'] ? 'Order #'.$detail['order_id'] : '—',
+                            number_format($detail['amount'], 2, '.', ''),
+                        ],
+                        'direct_orders' => [
+                            $detail['number'] ?? ('Order #'.$detail['id']),
+                            $detail['date'],
+                            $detail['status'],
+                            number_format($detail['amount'], 2, '.', ''),
+                        ],
+                        default => [
+                            $detail['number'],
+                            $detail['date'],
+                            $detail['category'],
+                            number_format($detail['amount'], 2, '.', ''),
+                        ],
+                    });
+                }
+            }
+            fclose($out);
+        }, 200, [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
+        ]);
+    }
+
+    /**
+     * @return array{0: \App\Models\Company, 1: array<string, mixed>, 2: list<int>, 3: Carbon, 4: Carbon, 5: array<string, mixed>, 6: string, 7: int}
+     */
+    private function profitLossContext(Request $request, SiteBudgetProfitLossService $plService, SiteAccessService $siteAccess): array
+    {
+        $company = app(CompanyContext::class)->getCompany();
+        abort_unless($company, 403);
+
+        $siteIds = $siteAccess->queryFor($request->user(), $company)->pluck('sites.id')->map(fn ($id) => (int) $id)->all();
+        $year = (int) ($request->input('year') ?: now()->format('Y'));
+        if ($year < 2000 || $year > 2100) {
+            $year = (int) now()->format('Y');
+        }
+
+        $data = $request->validate([
+            'year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date', 'after_or_equal:from'],
+            'site_id' => ['nullable', 'integer', Rule::exists('sites', 'id')->where('tenant_id', $company->tenant_id)],
+        ]);
+
+        $from = Carbon::parse($data['from'] ?? Carbon::create($year, 1, 1)->toDateString())->startOfDay();
+        $to = Carbon::parse($data['to'] ?? Carbon::create($year, 12, 31)->toDateString())->endOfDay();
+        if ($to->lt($from)) {
+            $to = $from->copy()->endOfDay();
+        }
+
+        $siteId = ! empty($data['site_id']) ? (int) $data['site_id'] : null;
+        if ($siteId !== null && ! in_array($siteId, $siteIds, true)) {
+            abort(404);
+        }
+
+        $siteLabel = $siteId
+            ? (string) (Site::query()->whereKey($siteId)->value('name') ?? 'Site #'.$siteId)
+            : 'All sites';
+
+        $filters = [
+            'year' => $year,
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'site_id' => $siteId,
+        ];
+
+        $report = $plService->report($from, $to, $siteId, $siteIds);
+
+        return [$company, $filters, $siteIds, $from, $to, $report, $siteLabel, $year];
     }
 }

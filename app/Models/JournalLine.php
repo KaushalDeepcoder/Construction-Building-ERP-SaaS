@@ -31,6 +31,8 @@ class JournalLine extends Model
 
     public const TYPE_WHT_PAYABLE = 'wht_payable';
 
+    public const TYPE_WHT_RECEIVABLE = 'wht_receivable';
+
     public const TYPE_CAPITAL = 'capital';
 
     public const TYPE_REVENUE = 'revenue';

@@ -57,6 +57,7 @@ class MenuHelper
                     ['name' => 'Customer Payments', 'path' => '/app/customer-payments', 'permission' => 'payments.view', 'module' => 'payments'],
                     ['name' => 'Supplier Payments', 'path' => '/app/supplier-payments', 'permission' => 'payments.view', 'module' => 'payments'],
                     ['name' => 'Cash In-hand', 'path' => '/app/cash-in-hand', 'permission' => 'accounts.view', 'module' => 'accounting'],
+                    ['name' => 'Cash Statement', 'path' => '/app/cash-in-hand/statement', 'permission' => 'accounts.view', 'module' => 'accounting'],
                     ['name' => 'Bank Accounts', 'path' => '/app/bank-accounts', 'permission' => 'accounts.view', 'module' => 'accounting'],
                     ['name' => 'Bank Statements', 'path' => '/app/bank-statements', 'permission' => 'accounts.view', 'module' => 'accounting'],
                     ['name' => 'Customer Statements', 'path' => '/app/statements/customers', 'permission' => 'payments.view', 'module' => 'payments'],
@@ -69,18 +70,13 @@ class MenuHelper
                 'name' => 'Reports',
                 'subItems' => [
                     ['name' => 'Reports Overview', 'path' => '/app/reports', 'permission' => 'reports.view', 'module' => 'reports'],
+                    ['name' => 'Profit & Loss', 'path' => '/app/reports/profit-loss', 'permission' => 'reports.view', 'module' => 'reports'],
                     ['name' => 'Stock Report', 'path' => '/app/reports/inventory/stock', 'permission' => 'reports.view', 'module' => 'reports'],
                     ['name' => 'Site-wise Stock', 'path' => '/app/reports/inventory/site-stock', 'permission' => 'reports.view', 'module' => 'reports'],
                     ['name' => 'Site Products', 'path' => '/app/reports/inventory/site-products', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Current Stock', 'path' => '/app/reports/inventory/current-stock', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Low Stock', 'path' => '/app/reports/inventory/low-stock', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Product-wise Stock', 'path' => '/app/reports/inventory/product-stock', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Category-wise Stock', 'path' => '/app/reports/inventory/category-stock', 'permission' => 'reports.view', 'module' => 'reports'],
                     ['name' => 'Stock History', 'path' => '/app/reports/inventory/stock-history', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Stock Transfers', 'path' => '/app/reports/inventory/stock-transfers', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Most Ordered Material', 'path' => '/app/reports/inventory/most-ordered', 'permission' => 'reports.view', 'module' => 'reports'],
-                    ['name' => 'Wastage & Return', 'path' => '/app/reports/inventory/wastage-return', 'permission' => 'reports.view', 'module' => 'reports'],
                 ],
+
             ],
             [
                 'icon' => 'forms',

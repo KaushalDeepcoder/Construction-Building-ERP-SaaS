@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -9,7 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class Expense extends Model
 {
-    use BelongsToTenant, HasFactory;
+    use BelongsToCompany, BelongsToTenant, HasFactory;
 
     protected $fillable = [
         'tenant_id',
@@ -18,6 +19,7 @@ class Expense extends Model
         'site_id',
         'account_id',
         'bank_account_id',
+        'cash_in_hand_id',
         'expense_category_id',
         'category',
         'title',
@@ -70,9 +72,36 @@ class Expense extends Model
         return $this->belongsTo(BankAccount::class);
     }
 
+    public function cashInHand(): BelongsTo
+    {
+        return $this->belongsTo(CashInHand::class);
+    }
+
     public function expenseCategory(): BelongsTo
     {
         return $this->belongsTo(ExpenseCategory::class);
+    }
+
+    public function baseAmount(): float
+    {
+        if ((float) $this->base_currency_amount > 0) {
+            return round((float) $this->base_currency_amount, 2);
+        }
+        if ((float) $this->default_amount > 0) {
+            return round((float) $this->default_amount, 2);
+        }
+
+        return $this->toDefaultAmount((float) $this->amount);
+    }
+
+    public function usesCashInHand(): bool
+    {
+        return $this->payment_method === 'cash_in_hand';
+    }
+
+    public function usesBank(): bool
+    {
+        return ! in_array($this->payment_method, ['cash', 'cash_in_hand'], true);
     }
 
     public function toDefaultAmount(float $amount): float

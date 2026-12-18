@@ -7,7 +7,10 @@
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Reports Overview</h1>
             <p class="text-sm text-gray-500">Financial &amp; site summary in {{ $baseCurrencyCode }} base currency.</p>
         </div>
-        <a href="{{ route('company.reports.inventory', ['report' => 'site-stock']) }}" class="inline-flex h-10 items-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-2xs transition hover:bg-brand-600">View Site Stock Report</a>
+        <div class="flex flex-wrap gap-2">
+            <a href="{{ route('company.reports.profit-loss') }}" class="inline-flex h-10 items-center rounded-lg border border-brand-500 px-4 text-sm font-medium text-brand-600 shadow-2xs transition hover:bg-brand-50">Profit &amp; Loss</a>
+            <a href="{{ route('company.reports.inventory', ['report' => 'site-stock']) }}" class="inline-flex h-10 items-center rounded-lg bg-brand-500 px-4 text-sm font-medium text-white shadow-2xs transition hover:bg-brand-600">View Site Stock Report</a>
+        </div>
     </div>
 
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -27,6 +30,10 @@
             <span class="text-xs text-gray-500">Company and site access controls applied</span>
         </div>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <a href="{{ route('company.reports.profit-loss') }}" class="group rounded-xl border border-gray-200 p-4 transition hover:border-brand-300 hover:bg-brand-25 dark:border-gray-800 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/5">
+                <span class="text-sm font-semibold text-gray-900 group-hover:text-brand-700 dark:text-white">Profit &amp; Loss</span>
+                <span class="mt-1.5 block text-xs text-gray-500">Site budget vs purchases, orders &amp; expenses &rarr;</span>
+            </a>
             @foreach (\App\Services\Erp\InventoryReportService::REPORTS as $reportKey => $reportTitle)
                 <a href="{{ route('company.reports.inventory', ['report' => $reportKey]) }}" class="group rounded-xl border border-gray-200 p-4 transition hover:border-brand-300 hover:bg-brand-25 dark:border-gray-800 dark:hover:border-brand-500/40 dark:hover:bg-brand-500/5">
                     <span class="text-sm font-semibold text-gray-900 group-hover:text-brand-700 dark:text-white">{{ $reportTitle }}</span>

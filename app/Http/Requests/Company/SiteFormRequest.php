@@ -95,6 +95,7 @@ abstract class SiteFormRequest extends FormRequest
             'expected_delivery_date' => ['nullable', 'date', 'after_or_equal:start_date'],
             'estimated_budget' => ['required', 'numeric', 'min:0'],
             'budget_currency_code' => ['nullable', 'string', 'max:10', Rule::in($enabledCurrencyCodes)],
+            'budget_exchange_rate' => ['nullable', 'numeric', 'gt:0'],
             'type' => ['nullable', 'string', Rule::in(SiteType::values())],
             'work_type' => ['nullable', 'string', 'max:100'],
             'address' => ['nullable', 'string', 'max:1000'],

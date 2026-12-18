@@ -3,6 +3,7 @@
 namespace App\Services\Erp;
 
 use App\Models\Customer;
+use App\Models\Expense;
 use App\Models\FinancePayment;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -15,6 +16,7 @@ use App\Models\SiteStockBalance;
 use App\Models\WastageItem;
 use App\Services\CompanyContext;
 use App\Services\TenantContext;
+use Carbon\Carbon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -216,12 +218,13 @@ class ErpReportService
                 ->where('status', FinancePayment::STATUS_CONFIRMED)
                 ->sum(DB::raw('amount + withholding_vat_amount + withholding_tax_amount'));
 
-            $siteIds = Site::query()->where('customer_id', $customer->id)->pluck('id');
-            $expense = $siteIds->isEmpty() ? 0.0 : (float) FinancePayment::query()
+            $siteIds = Site::query()
+                ->where(fn ($q) => $q->where('customer_id', $customer->id)->orWhereHas('customers', fn ($c) => $c->whereKey($customer->id)))
+                ->pluck('id');
+            $expense = $siteIds->isEmpty() ? 0.0 : (float) Expense::query()
                 ->whereIn('site_id', $siteIds)
-                ->where('kind', FinancePayment::KIND_EXPENSE_PAYMENT)
-                ->where('status', FinancePayment::STATUS_CONFIRMED)
-                ->sum('amount');
+                ->get()
+                ->sum(fn (Expense $e) => $e->baseAmount());
 
             return [
                 'customer_id' => $customer->id,
@@ -234,43 +237,38 @@ class ErpReportService
         });
     }
 
-    public function siteBudgetProfitLoss(?int $siteId = null, ?string $from = null, ?string $to = null): Collection
+    /**
+     * Site Budget P&L rows (legacy parity via SiteBudgetProfitLossService).
+     *
+     * @param  list<int>|null  $permittedSiteIds
+     */
+    public function siteBudgetProfitLoss(?int $siteId = null, ?string $from = null, ?string $to = null, ?array $permittedSiteIds = null): Collection
     {
-        $sites = Site::query()->when($siteId, fn ($q) => $q->where('id', $siteId))->get();
+        $year = (int) now()->format('Y');
+        $fromCarbon = $from
+            ? Carbon::parse($from)->startOfDay()
+            : Carbon::create($year, 1, 1)->startOfDay();
+        $toCarbon = $to
+            ? Carbon::parse($to)->endOfDay()
+            : Carbon::create($year, 12, 31)->endOfDay();
 
-        return $sites->map(function (Site $site) use ($from, $to) {
-            $purchases = (float) Purchase::query()
-                ->where('site_id', $site->id)
-                ->where('status', 'received')
-                ->when($from && $to, fn ($q) => $q->whereBetween('purchase_date', [$from, $to]))
-                ->sum('total_amount');
+        if ($toCarbon->lt($fromCarbon)) {
+            $toCarbon = $fromCarbon->copy()->endOfDay();
+        }
 
-            $directOrders = (float) Order::query()
-                ->where('site_id', $site->id)
-                ->whereNull('generated_purchase_id')
-                ->whereIn('status', ['approved', 'outfordelivery', 'delivered'])
-                ->when($from && $to, fn ($q) => $q->whereBetween(DB::raw('DATE(created_at)'), [$from, $to]))
-                ->sum('grand_total');
+        $report = app(SiteBudgetProfitLossService::class)->report($fromCarbon, $toCarbon, $siteId, $permittedSiteIds);
 
-            $expenses = (float) FinancePayment::query()
-                ->where('site_id', $site->id)
-                ->where('kind', FinancePayment::KIND_EXPENSE_PAYMENT)
-                ->where('status', FinancePayment::STATUS_CONFIRMED)
-                ->when($from && $to, fn ($q) => $q->whereBetween('payment_date', [$from, $to]))
-                ->sum('amount');
-
-            $totalCost = round($purchases + $directOrders + $expenses, 2);
-            $budget = (float) $site->estimated_budget;
-
+        return collect($report['sites'])->map(function (array $row) {
             return [
-                'site_id' => $site->id,
-                'site_name' => $site->name,
-                'budget' => round($budget, 2),
-                'purchases' => round($purchases, 2),
-                'direct_orders' => round($directOrders, 2),
-                'expenses' => round($expenses, 2),
-                'total_cost' => $totalCost,
-                'profit_loss' => round($budget - $totalCost, 2),
+                'site_id' => $row['site_id'],
+                'site_name' => $row['site_name'],
+                'budget' => $row['budget'],
+                'purchases' => $row['purchases'],
+                'direct_orders' => $row['direct_orders'],
+                'expenses' => $row['expenses'],
+                'total_cost' => $row['total_deductions'],
+                'total_deductions' => $row['total_deductions'],
+                'profit_loss' => $row['profit_loss'],
             ];
         });
     }

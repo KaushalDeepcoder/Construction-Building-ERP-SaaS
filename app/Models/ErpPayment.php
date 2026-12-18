@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\BelongsToCompany;
 use App\Models\Concerns\BelongsToTenant;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -9,10 +10,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ErpPayment extends Model
 {
-    use BelongsToTenant, HasFactory;
+    use BelongsToCompany, BelongsToTenant, HasFactory;
 
     protected $fillable = [
-        'tenant_id', 'reference_no', 'party_type', 'customer_id', 'supplier_id',
+        'tenant_id', 'company_id', 'reference_no', 'party_type', 'customer_id', 'supplier_id',
         'bank_account_id', 'direction', 'amount', 'payment_date', 'payment_method', 'notes',
     ];
 

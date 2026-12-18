@@ -3,14 +3,18 @@
 namespace App\Http\Controllers\Company;
 
 use App\Enums\SiteType;
+use App\Http\Controllers\Concerns\InteractsWithSiteAccess;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Company\StoreSiteRequest;
 use App\Http\Requests\Company\UpdateSiteRequest;
 use App\Models\Company;
+use App\Models\ExpenseCategory;
 use App\Models\Site;
+use App\Models\SiteBudget;
 use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
+use App\Services\Erp\SiteFinanceService;
 use App\Services\PlanLimitService;
 use App\Services\SiteService;
 use App\Services\TenantContext;
@@ -20,6 +24,8 @@ use Illuminate\View\View;
 
 class SiteController extends Controller
 {
+    use InteractsWithSiteAccess;
+
     public function index(
         Request $request,
         TenantContext $context,
@@ -29,6 +35,7 @@ class SiteController extends Controller
         $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
 
         $query = Site::query()->with(['manager', 'managers', 'customer', 'customers', 'company']);
+        $this->scopeToAccessibleSites($query, 'sites.id');
 
         if ($search = trim((string) $request->input('search'))) {
             $query->where(fn ($q) => $q
@@ -143,19 +150,23 @@ class SiteController extends Controller
         return redirect()->route('company.sites.index')->with('status', 'Site created successfully.');
     }
 
-    public function show(Site $site): View
+    public function show(Site $site, SiteFinanceService $finance): View
     {
-        $site->load([
-            'company',
-            'customer',
-            'customers',
-            'manager',
-            'managers',
-            'warehouses',
-            'budgets',
-        ]);
+        $this->abortUnlessSiteAccessible($site->id, false);
+        $site->load(['company', 'customers', 'managers', 'warehouses']);
+        $summary = $finance->overview([$site->id])[$site->id];
+        $user = auth()->user();
 
-        return view('company.sites.show', compact('site'));
+        return view('company.sites.show', [
+            'site' => $site,
+            'summary' => $summary,
+            'costHeads' => $finance->costHeads($site, $summary),
+            'categories' => ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get(),
+            'headTypes' => SiteBudget::HEAD_TYPES,
+            'currencyCode' => $site->company?->default_currency_code ?? 'USD',
+            'canEditBudgets' => $user?->hasPermission('site_budgets.edit') ?? false,
+            'canDeleteBudgets' => $user?->hasPermission('site_budgets.delete') ?? false,
+        ]);
     }
 
     public function edit(
@@ -165,6 +176,7 @@ class SiteController extends Controller
         SiteService $siteService,
         CurrencyService $currencyService
     ): View {
+        $this->abortUnlessSiteAccessible($site->id, false);
         $site->load(['customers', 'managers']);
         $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
         $managers = $siteService->eligibleSupervisors($company);
@@ -194,6 +206,7 @@ class SiteController extends Controller
         CompanyContext $companyContext,
         SiteService $siteService
     ): RedirectResponse {
+        $this->abortUnlessSiteAccessible($site->id, false);
         $company = $this->resolveActiveCompany($context->getTenantId(), $companyContext);
         $validated = $request->validated();
 
@@ -208,6 +221,7 @@ class SiteController extends Controller
 
     public function destroy(Site $site, SiteService $siteService): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($site->id, false);
         if ($blocker = $siteService->deletionBlocker($site)) {
             return back()->withErrors(['site' => $blocker]);
         }

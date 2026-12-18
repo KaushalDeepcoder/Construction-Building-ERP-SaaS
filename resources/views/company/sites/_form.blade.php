@@ -9,8 +9,13 @@
         $selectedSupervisors = [$site->manager_id];
     }
     $selectedCurrencyCode = old('budget_currency_code', $defaultCurrencyCode ?? 'USD');
-    $currentCurrency = $enabledCurrencies->first(fn ($cc) => $cc->currency?->code === $selectedCurrencyCode)?->currency
-        ?? $enabledCurrencies->first()?->currency;
+    $selectedCompanyCurrency = $enabledCurrencies->first(fn ($cc) => $cc->currency?->code === $selectedCurrencyCode);
+    $currentCurrency = $selectedCompanyCurrency?->currency ?? $enabledCurrencies->first()?->currency;
+    $budgetIsDefaultCurrency = (bool) ($selectedCompanyCurrency?->is_default ?? true);
+    $baseCurrencyCode = $enabledCurrencies->first(fn ($cc) => $cc->is_default)?->currency?->code ?? $selectedCurrencyCode;
+    $budgetRate = old('budget_exchange_rate', ($isEdit && strtoupper((string) $site->budget_currency_code) === strtoupper($selectedCurrencyCode))
+        ? (float) $site->budget_exchange_rate
+        : (float) ($selectedCompanyCurrency?->exchange_rate ?: 1));
 
     $customerOptions = $customers->map(fn ($c) => ['value' => $c->id, 'label' => $c->name])->values()->all();
     $supervisorOptions = $managers->map(fn ($u) => ['value' => $u->id, 'label' => $u->name])->values()->all();
@@ -76,7 +81,7 @@
             <div class="flex items-center gap-2">
                 <select name="budget_currency_code" data-budget-currency-select class="h-10 w-28 shrink-0 rounded-lg border border-gray-300 bg-transparent px-2 text-sm dark:border-gray-700 dark:bg-gray-900">
                     @foreach ($enabledCurrencies as $cc)
-                        <option value="{{ $cc->currency->code }}" data-symbol="{{ $cc->currency->symbol }}" @selected($selectedCurrencyCode === $cc->currency->code)>
+                        <option value="{{ $cc->currency->code }}" data-symbol="{{ $cc->currency->symbol }}" data-rate="{{ (float) ($cc->exchange_rate ?: 1) }}" data-default="{{ $cc->is_default ? '1' : '0' }}" @selected($selectedCurrencyCode === $cc->currency->code)>
                             {{ $cc->currency->code }} ({{ $cc->currency->symbol }})
                         </option>
                     @endforeach
@@ -88,6 +93,11 @@
                     <input type="number" step="0.01" min="0" name="estimated_budget" value="{{ old('estimated_budget', $site->estimated_budget ?? 0) }}" required class="h-10 w-full rounded-r-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
                 </div>
             </div>
+        </div>
+        <div data-budget-rate-wrap class="{{ $budgetIsDefaultCurrency ? 'hidden' : '' }}">
+            <label class="mb-1 block text-sm font-medium">Budget rate (1 unit = ? {{ $baseCurrencyCode }})</label>
+            <input type="number" step="0.000001" min="0.000001" name="budget_exchange_rate" value="{{ $budgetRate }}" data-budget-rate data-initial-currency="{{ $selectedCurrencyCode }}" data-initial-rate="{{ $budgetRate }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+            <p class="mt-1 text-xs text-gray-500">Locked when the budget is saved, so later rate changes don't move this site's budget.</p>
         </div>
     </div>
 

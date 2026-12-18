@@ -30,7 +30,7 @@
 <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
     <div>
         <label class="mb-1 block text-sm font-medium">Site</label>
-        <select name="site_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+        <select name="site_id" id="expense-site" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
             <option value="">Select site</option>
             @foreach ($sites as $s)
                 <option value="{{ $s->id }}" @selected((string) old('site_id', $expense->site_id ?? '') === (string) $s->id)>{{ $s->name }}</option>
@@ -87,10 +87,10 @@
     </div>
     <div id="expense-cash-in-hand-wrap" class="{{ $selectedMethod === 'cash_in_hand' ? '' : 'hidden' }}">
         <label class="mb-1 block text-sm font-medium">Cash In-Hand Holder <span class="text-error-500">*</span></label>
-        <select name="cash_in_hand_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+        <select name="cash_in_hand_id" id="expense-cash-holder" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
             <option value="">Select Cash In-Hand Holder</option>
             @foreach ($cashInHandHolders ?? [] as $cih)
-                <option value="{{ $cih->id }}" @selected((string) old('cash_in_hand_id') === (string) $cih->id)>
+                <option value="{{ $cih->id }}" data-site-id="{{ $cih->site_id }}" @selected((string) old('cash_in_hand_id', $expense->cash_in_hand_id ?? '') === (string) $cih->id)>
                     {{ $cih->user?->name ?? 'Employee' }} — {{ $cih->site?->name ?? 'General' }} ({{ \App\Support\Money::format($cih->current_balance, $defaultCurrencyCode) }})
                 </option>
             @endforeach
@@ -98,7 +98,7 @@
     </div>
     <div>
         <label class="mb-1 block text-sm font-medium">Currency <span class="text-error-500">*</span></label>
-        <select name="currency" id="expense-currency" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+        <select name="currency" id="expense-currency" data-default-currency="{{ $defaultCurrencyCode }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
             @forelse ($enabledCurrencies as $cc)
                 @php $code = strtoupper((string) $cc->currency?->code); @endphp
                 @if ($code)
@@ -236,156 +236,3 @@
     <a href="{{ route('company.expenses.index') }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300">Cancel</a>
     <button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">{{ $submitLabel ?? 'Record Expense' }}</button>
 </div>
-
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const defaultCurrency = @json($defaultCurrencyCode);
-    const amountInput = document.getElementById('expense-amount');
-    const autoBadge = document.getElementById('expense-auto-calc-badge');
-    const currSelect = document.getElementById('expense-currency');
-    const rateWrap = document.getElementById('expense-rate-wrap');
-    const rateInput = document.getElementById('expense-rate');
-    const preview = document.getElementById('expense-base-preview');
-    const methodSelect = document.getElementById('expense-method');
-    const bankWrap = document.getElementById('expense-bank-wrap');
-    const toggleProdBtn = document.getElementById('toggle-expense-products');
-    const prodWrap = document.getElementById('expense-products-wrap');
-    const itemsBody = document.getElementById('expense-items-body');
-    const notesList = document.getElementById('expense-notes-list');
-    const addNoteBtn = document.getElementById('add-exp-note');
-    const fileInput = document.getElementById('expense-attachments-input');
-    const fileNames = document.getElementById('expense-attachments-names');
-    let nextItemIndex = itemsBody.querySelectorAll('.expense-item-row').length;
-
-    function updateCurrencyUi() {
-        const curr = currSelect.value || defaultCurrency;
-        const amt = parseFloat(amountInput.value || 0);
-        const rate = curr === defaultCurrency ? 1 : parseFloat(rateInput.value || 1);
-        if (curr !== defaultCurrency) {
-            rateWrap.classList.remove('hidden');
-            preview.textContent = amt > 0 ? `≈ ${(amt * rate).toFixed(2)} ${defaultCurrency}` : '';
-        } else {
-            rateWrap.classList.add('hidden');
-            preview.textContent = '';
-        }
-    }
-
-    function recalcProducts() {
-        let total = 0;
-        let hasItems = false;
-        const rows = itemsBody.querySelectorAll('.expense-item-row');
-        rows.forEach((row, idx) => {
-            row.querySelector('.exp-row-no').textContent = String(idx + 1);
-            const addBtn = row.querySelector('.add-exp-item');
-            const removeBtn = row.querySelector('.remove-exp-item');
-            if (addBtn) addBtn.classList.toggle('hidden', idx !== rows.length - 1);
-            if (removeBtn) removeBtn.classList.toggle('hidden', rows.length <= 1);
-            const qty = parseFloat(row.querySelector('.exp-qty')?.value || 0);
-            const rate = parseFloat(row.querySelector('.exp-rate')?.value || 0);
-            const amt = qty * rate;
-            if (amt > 0) hasItems = true;
-            total += amt;
-            row.querySelector('.exp-line-amount').textContent = amt.toFixed(2);
-        });
-        document.getElementById('expense-products-total').textContent = total.toFixed(2);
-        if (hasItems && !prodWrap.classList.contains('hidden')) {
-            amountInput.value = total.toFixed(2);
-            amountInput.readOnly = true;
-            autoBadge.classList.remove('hidden');
-        } else {
-            amountInput.readOnly = false;
-            autoBadge.classList.add('hidden');
-        }
-        updateCurrencyUi();
-    }
-
-    toggleProdBtn.addEventListener('click', function () {
-        const isHidden = prodWrap.classList.toggle('hidden');
-        toggleProdBtn.textContent = isHidden ? '+ Add products' : '− Hide products';
-        recalcProducts();
-    });
-
-    itemsBody.addEventListener('click', function (e) {
-        if (e.target.classList.contains('toggle-prod-mode')) {
-            const cell = e.target.closest('td');
-            const nameInput = cell.querySelector('.exp-prod-name');
-            const sel = cell.querySelector('.exp-prod-select');
-            const showingSelect = !sel.classList.contains('hidden');
-            if (showingSelect) {
-                sel.classList.add('hidden');
-                sel.value = '';
-                nameInput.classList.remove('hidden');
-                e.target.textContent = 'Select from product list';
-            } else {
-                nameInput.classList.add('hidden');
-                sel.classList.remove('hidden');
-                e.target.textContent = 'Enter custom product name';
-            }
-        } else if (e.target.classList.contains('add-exp-item')) {
-            const sourceRow = e.target.closest('.expense-item-row') || itemsBody.querySelector('.expense-item-row');
-            const clone = sourceRow.cloneNode(true);
-            clone.querySelectorAll('input, select').forEach(el => {
-                if (el.name) el.name = el.name.replace(/items\[\d+\]/, `items[${nextItemIndex}]`);
-                if (el.tagName === 'SELECT') el.selectedIndex = 0;
-                else el.value = '';
-            });
-            clone.querySelector('.exp-line-amount').textContent = '0.00';
-            itemsBody.appendChild(clone);
-            nextItemIndex++;
-            recalcProducts();
-        } else if (e.target.classList.contains('remove-exp-item') && itemsBody.querySelectorAll('.expense-item-row').length > 1) {
-            e.target.closest('.expense-item-row').remove();
-            recalcProducts();
-        }
-    });
-
-    itemsBody.addEventListener('change', function (e) {
-        if (e.target.classList.contains('exp-prod-select')) {
-            const opt = e.target.options[e.target.selectedIndex];
-            const row = e.target.closest('.expense-item-row');
-            if (opt?.dataset?.name) row.querySelector('.exp-prod-name').value = opt.dataset.name;
-            if (opt?.dataset?.price && !row.querySelector('.exp-rate').value) row.querySelector('.exp-rate').value = opt.dataset.price;
-            recalcProducts();
-        }
-    });
-
-    itemsBody.addEventListener('input', recalcProducts);
-
-    addNoteBtn.addEventListener('click', function () {
-        const row = document.createElement('div');
-        row.className = 'flex items-center gap-2 expense-note-row';
-        row.innerHTML = `<input type="text" name="note_lines[]" placeholder="Enter note" class="h-10 flex-1 rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" /><button type="button" class="remove-exp-note rounded-lg border border-gray-300 px-2.5 py-2 text-xs text-error-500 hover:bg-error-50 dark:border-gray-700">&times;</button>`;
-        notesList.appendChild(row);
-    });
-
-    notesList.addEventListener('click', function (e) {
-        if (e.target.classList.contains('remove-exp-note') && notesList.querySelectorAll('.expense-note-row').length > 1) {
-            e.target.closest('.expense-note-row').remove();
-        }
-    });
-
-    fileInput?.addEventListener('change', function () {
-        const names = Array.from(this.files || []).map(f => f.name);
-        fileNames.textContent = names.length ? `Selected: ${names.join(', ')}` : '';
-    });
-
-    currSelect.addEventListener('change', function () {
-        const opt = currSelect.options[currSelect.selectedIndex];
-        rateInput.value = currSelect.value === defaultCurrency ? '1' : (opt?.dataset?.rate || '1');
-        updateCurrencyUi();
-    });
-    amountInput.addEventListener('input', updateCurrencyUi);
-    rateInput.addEventListener('input', updateCurrencyUi);
-    const cashInHandWrap = document.getElementById('expense-cash-in-hand-wrap');
-    function syncMethodUi() {
-        const isCash = methodSelect.value === 'cash';
-        const isCashInHand = methodSelect.value === 'cash_in_hand';
-        bankWrap.classList.toggle('hidden', isCash || isCashInHand);
-        if (cashInHandWrap) cashInHandWrap.classList.toggle('hidden', !isCashInHand);
-    }
-    methodSelect.addEventListener('change', syncMethodUi);
-    syncMethodUi();
-
-    recalcProducts();
-});
-</script>

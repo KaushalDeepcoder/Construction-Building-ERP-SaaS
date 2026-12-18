@@ -31,6 +31,8 @@ class Site extends Model
         'expected_delivery_date',
         'estimated_budget',
         'budget_currency_code',
+        'budget_exchange_rate',
+        'budget_base_amount',
         'type',
         'work_type',
         'address',
@@ -52,6 +54,8 @@ class Site extends Model
             'expected_end_date' => 'date',
             'expected_delivery_date' => 'date',
             'estimated_budget' => 'decimal:2',
+            'budget_exchange_rate' => 'decimal:8',
+            'budget_base_amount' => 'decimal:2',
         ];
     }
 
@@ -117,5 +121,22 @@ class Site extends Model
     public function formattedBudget(): string
     {
         return Money::format($this->estimated_budget, $this->budget_currency_code, $this->company);
+    }
+
+    /**
+     * Total budget in the company's base currency, at the rate captured when the budget was set.
+     */
+    public function budgetBaseAmount(): float
+    {
+        return round((float) $this->budget_base_amount, 2);
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (Site $site): void {
+            $rate = (float) $site->budget_exchange_rate > 0 ? (float) $site->budget_exchange_rate : 1.0;
+            $site->budget_exchange_rate = $rate;
+            $site->budget_base_amount = round((float) $site->estimated_budget * $rate, 2);
+        });
     }
 }

@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Company;
 
+use App\Http\Controllers\Concerns\InteractsWithSiteAccess;
+use App\Http\Controllers\Concerns\ValidatesCompanyRecords;
 use App\Http\Controllers\Controller;
 use App\Models\CompanyCurrency;
 use App\Models\Customer;
+use App\Models\InvoiceSettlement;
 use App\Models\Order;
 use App\Models\OrderCustomProduct;
 use App\Models\OrderItem;
@@ -24,13 +27,17 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class OrderController extends Controller
 {
+    use InteractsWithSiteAccess, ValidatesCompanyRecords;
+
     public function index(Request $request, CompanyContext $companyContext, CurrencyService $currencyService): View
     {
         $query = Order::query()->with(['site', 'customer', 'generatedPurchase', 'items.product']);
+        $this->scopeToAccessibleSites($query);
 
         if ($request->boolean('lpo')) {
             $query->where('is_lpo', true);
@@ -56,7 +63,7 @@ class OrderController extends Controller
         }
 
         $orders = $query->latest('id')->paginate(15)->withQueryString();
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = $this->accessibleSites();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
         return view('company.orders.index', compact('orders', 'sites', 'enabledCurrencies', 'defaultCurrencyCode'));
@@ -66,7 +73,7 @@ class OrderController extends Controller
     {
         $company = $companyContext->getCompany();
         abort_unless($company, 403);
-        $sites = Site::query()->with(['customers', 'managers'])->orderBy('name')->get();
+        $sites = $this->accessibleSites(['customers', 'managers']);
         $customers = Customer::query()->orderBy('name')->get();
         $supervisors = $siteService->eligibleSupervisors($company);
         $products = Product::query()->where('is_active', true)->with(['category', 'unit', 'images'])->orderBy('name')->get();
@@ -105,8 +112,8 @@ class OrderController extends Controller
         }
 
         $validated = $request->validate([
-            'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
-            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'site_id' => ['required', $this->companyExists('sites')],
+            'customer_id' => [Rule::requiredIf(! $request->boolean('is_lpo')), 'nullable', $this->companyExists('customers')],
             'site_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'expected_delivery_date' => ['nullable', 'date'],
             'priority' => ['nullable', 'string', 'max:30'],
@@ -131,6 +138,9 @@ class OrderController extends Controller
             'custom_products.*.quantity' => ['nullable', 'numeric', 'min:0.001'],
             'custom_products.*.product_details' => ['nullable', 'array'],
         ]);
+
+        $this->assertSiteSelectable((int) $validated['site_id']);
+        $this->assertCustomerAllowedForSite((int) $validated['site_id'], isset($validated['customer_id']) ? (int) $validated['customer_id'] : null);
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
@@ -211,6 +221,7 @@ class OrderController extends Controller
 
     public function show(Order $order, CompanyContext $companyContext): View
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $order->load(['site', 'customer', 'siteManager', 'generatedPurchase', 'items.product.unit', 'items.warehouse', 'items.supplier']);
         $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
 
@@ -219,10 +230,11 @@ class OrderController extends Controller
 
     public function edit(Order $order, CompanyContext $companyContext, CurrencyService $currencyService, SiteService $siteService): View
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $company = $companyContext->getCompany();
         abort_unless($company, 403);
         $order->load(['items.product']);
-        $sites = Site::query()->with(['customers', 'managers'])->orderBy('name')->get();
+        $sites = $this->accessibleSites(['customers', 'managers']);
         $customers = Customer::query()->orderBy('name')->get();
         $supervisors = $siteService->eligibleSupervisors($company);
         $products = Product::query()->with(['category', 'unit', 'images'])->orderBy('name')->get();
@@ -252,6 +264,7 @@ class OrderController extends Controller
         CompanyContext $companyContext,
         CurrencyService $currencyService
     ): RedirectResponse {
+        $this->abortUnlessSiteAccessible($order->site_id);
         if (in_array((string) $order->status, ['outfordelivery', 'delivered', 'completed'], true)) {
             return back()->withErrors(['order' => "Cannot edit order #{$order->order_number} because its status is {$order->status}."]);
         }
@@ -267,8 +280,8 @@ class OrderController extends Controller
         }
 
         $validated = $request->validate([
-            'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
-            'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'site_id' => ['required', $this->companyExists('sites')],
+            'customer_id' => [Rule::requiredIf(! $request->boolean('is_lpo')), 'nullable', $this->companyExists('customers')],
             'site_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'expected_delivery_date' => ['nullable', 'date'],
             'priority' => ['nullable', 'string', 'max:30'],
@@ -287,6 +300,10 @@ class OrderController extends Controller
             'items.*.unit_price' => ['nullable', 'numeric', 'min:0'],
             'items.*.deduct_stock' => ['nullable', 'boolean'],
         ]);
+
+        $this->assertSiteSelectable((int) $validated['site_id']);
+        $this->assertCustomerAllowedForSite((int) $validated['site_id'], isset($validated['customer_id']) ? (int) $validated['customer_id'] : null);
+        $this->assertSettlementsStillValid($order, $validated);
 
         $currency = strtoupper(trim((string) $validated['currency']));
         $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
@@ -348,6 +365,10 @@ class OrderController extends Controller
 
     public function destroy(Order $order): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
+        if (InvoiceSettlement::query()->where('source_type', 'order')->where('source_id', $order->id)->exists()) {
+            return back()->withErrors(['order' => "Cannot delete order #{$order->order_number} because customer payments are allocated to it."]);
+        }
         if (in_array((string) $order->status, ['outfordelivery', 'delivered', 'completed'], true)) {
             return back()->withErrors(['order' => "Cannot delete order #{$order->order_number} because its status is {$order->status}."]);
         }
@@ -365,6 +386,7 @@ class OrderController extends Controller
 
     public function approve(Request $request, Order $order, OrderWorkflowService $workflow): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $workflow->approve($order, $request->user()?->id);
 
         return back()->with('status', 'Order approved and stock deducted.');
@@ -372,6 +394,7 @@ class OrderController extends Controller
 
     public function deliver(Request $request, Order $order, OrderWorkflowService $workflow): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $workflow->markOutForDelivery($order, $request->input('driver_name'), $request->input('vehicle_number'), $request->user()?->id);
 
         return back()->with('status', 'Order marked out for delivery.');
@@ -379,6 +402,7 @@ class OrderController extends Controller
 
     public function complete(Order $order, OrderWorkflowService $workflow): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $workflow->markDelivered($order);
 
         return back()->with('status', 'Order delivered.');
@@ -386,9 +410,59 @@ class OrderController extends Controller
 
     public function reject(Request $request, Order $order, OrderWorkflowService $workflow): RedirectResponse
     {
+        $this->abortUnlessSiteAccessible($order->site_id);
         $workflow->reject($order, $request->input('rejected_note'), $request->user()?->id);
 
         return back()->with('status', 'Order rejected.');
+    }
+
+    /**
+     * When customers are linked to the site, the order customer must be one of them.
+     */
+    private function assertCustomerAllowedForSite(int $siteId, ?int $customerId): void
+    {
+        if (! $customerId) {
+            return;
+        }
+
+        $site = Site::query()->with('customers:id')->find($siteId);
+        $linked = $site?->customers->pluck('id')->map(fn ($id) => (int) $id)->all() ?? [];
+        if ($site?->customer_id) {
+            $linked[] = (int) $site->customer_id;
+        }
+
+        if ($linked !== [] && ! in_array($customerId, $linked, true)) {
+            throw ValidationException::withMessages(['customer_id' => 'Select a customer assigned to this site.']);
+        }
+    }
+
+    /**
+     * Payments already allocated to an order pin its customer and its minimum total.
+     *
+     * @param  array<string, mixed>  $validated
+     */
+    private function assertSettlementsStillValid(Order $order, array $validated): void
+    {
+        $settled = (float) InvoiceSettlement::query()->where('source_type', 'order')->where('source_id', $order->id)->sum('amount');
+        if ($settled <= 0.009) {
+            return;
+        }
+
+        if ((int) ($validated['customer_id'] ?? 0) !== (int) $order->customer_id) {
+            throw ValidationException::withMessages(['customer_id' => 'The customer cannot change because payments are already allocated to this order.']);
+        }
+
+        $subtotal = 0.0;
+        foreach ($validated['items'] as $item) {
+            $subtotal += round((float) $item['quantity'] * (float) ($item['unit_price'] ?? 0), 2);
+        }
+        $vat = round($subtotal * ((float) ($validated['vat_percent'] ?? 0) / 100), 2);
+        $grandTotal = round($subtotal + (float) ($validated['other_charges'] ?? 0) + $vat, 2);
+        $rate = (float) ($validated['exchange_rate'] ?? $order->exchange_rate ?: 1.0);
+
+        if (round($grandTotal * $rate, 2) + 0.009 < $settled) {
+            throw ValidationException::withMessages(['items' => 'The order total cannot be lower than the '.number_format($settled, 2).' already received against it.']);
+        }
     }
 
     /**
