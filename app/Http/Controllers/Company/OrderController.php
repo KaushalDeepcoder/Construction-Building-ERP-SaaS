@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
+use App\Models\CompanyCurrency;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\OrderCustomProduct;
@@ -13,8 +14,11 @@ use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
+use App\Services\Erp\OrderInvoiceService;
 use App\Services\Erp\OrderWorkflowService;
+use App\Services\SiteService;
 use App\Services\TenantContext;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -58,19 +62,23 @@ class OrderController extends Controller
         return view('company.orders.index', compact('orders', 'sites', 'enabledCurrencies', 'defaultCurrencyCode'));
     }
 
-    public function create(CompanyContext $companyContext, CurrencyService $currencyService): View
+    public function create(CompanyContext $companyContext, CurrencyService $currencyService, SiteService $siteService): View
     {
-        $sites = Site::query()->orderBy('name')->get();
+        $company = $companyContext->getCompany();
+        abort_unless($company, 403);
+        $sites = Site::query()->with(['customers', 'managers'])->orderBy('name')->get();
         $customers = Customer::query()->orderBy('name')->get();
-        $products = Product::query()->where('is_active', true)->with('unit')->orderBy('name')->get();
+        $supervisors = $siteService->eligibleSupervisors($company);
+        $products = Product::query()->where('is_active', true)->with(['category', 'unit', 'images'])->orderBy('name')->get();
         $suppliers = Supplier::query()->orderBy('name')->get();
         $warehouses = Warehouse::query()->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
-        $defaultVatPercent = (float) ($companyContext->getCompany()?->vat_percent ?? 15.0);
+        $defaultVatPercent = (float) ($company?->vat_percent ?? 15.0);
 
         return view('company.orders.create', compact(
             'sites',
             'customers',
+            'supervisors',
             'products',
             'suppliers',
             'warehouses',
@@ -88,6 +96,7 @@ class OrderController extends Controller
     ): RedirectResponse {
         $tenantId = $tenantContext->getTenantId();
         $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         $companyId = $company?->id;
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
@@ -98,6 +107,7 @@ class OrderController extends Controller
         $validated = $request->validate([
             'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
             'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'site_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'expected_delivery_date' => ['nullable', 'date'],
             'priority' => ['nullable', 'string', 'max:30'],
             'is_lpo' => ['nullable', 'boolean'],
@@ -123,12 +133,9 @@ class OrderController extends Controller
         ]);
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
-        $exchangeRate = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
 
-        DB::transaction(function () use ($validated, $request, $tenantId, $companyId, $company, $currency, $exchangeRate): void {
+        $order = DB::transaction(function () use ($validated, $request, $tenantId, $companyId, $company, $currency, $exchangeRate): Order {
             $subtotal = 0.0;
             foreach ($validated['items'] as $item) {
                 $unitPrice = (float) ($item['unit_price'] ?? Product::find($item['product_id'])?->selling_price ?? 0);
@@ -136,7 +143,7 @@ class OrderController extends Controller
             }
             $otherCharges = (float) ($validated['other_charges'] ?? 0);
             $vatPercent = (float) ($validated['vat_percent'] ?? ($company?->vat_percent ?? 15.0));
-            $totalVat = round(($subtotal + $otherCharges) * ($vatPercent / 100), 2);
+            $totalVat = round($subtotal * ($vatPercent / 100), 2);
             $grandTotal = round($subtotal + $otherCharges + $totalVat, 2);
 
             $order = Order::create([
@@ -145,6 +152,7 @@ class OrderController extends Controller
                 'order_number' => 'ORD-'.strtoupper(Str::random(8)),
                 'site_id' => $validated['site_id'],
                 'customer_id' => $validated['customer_id'] ?? null,
+                'site_manager_id' => $validated['site_manager_id'] ?? null,
                 'expected_delivery_date' => $validated['expected_delivery_date'] ?? null,
                 'priority' => $validated['priority'] ?? 'normal',
                 'is_lpo' => (bool) ($validated['is_lpo'] ?? false),
@@ -157,6 +165,8 @@ class OrderController extends Controller
                 'grand_total' => $grandTotal,
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
+                'base_currency_code' => $company->default_currency_code,
+                'base_currency_amount' => round($grandTotal * $exchangeRate, 2),
                 'status' => 'pending',
                 'note' => $validated['note'] ?? null,
                 'created_by' => $request->user()?->id,
@@ -190,34 +200,42 @@ class OrderController extends Controller
                     'quantity' => $cp['quantity'] ?? 1,
                 ]);
             }
+
+            return $order;
         });
+
+        app(OrderInvoiceService::class)->syncForOrder($order->fresh());
 
         return redirect()->route('company.orders.index')->with('status', 'Order created.');
     }
 
     public function show(Order $order, CompanyContext $companyContext): View
     {
-        $order->load(['site', 'customer', 'generatedPurchase', 'items.product.unit', 'items.warehouse', 'items.supplier']);
+        $order->load(['site', 'customer', 'siteManager', 'generatedPurchase', 'items.product.unit', 'items.warehouse', 'items.supplier']);
         $defaultCurrencyCode = $companyContext->getCompany()?->default_currency_code ?? 'USD';
 
         return view('company.orders.show', compact('order', 'defaultCurrencyCode'));
     }
 
-    public function edit(Order $order, CompanyContext $companyContext, CurrencyService $currencyService): View
+    public function edit(Order $order, CompanyContext $companyContext, CurrencyService $currencyService, SiteService $siteService): View
     {
+        $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         $order->load(['items.product']);
-        $sites = Site::query()->orderBy('name')->get();
+        $sites = Site::query()->with(['customers', 'managers'])->orderBy('name')->get();
         $customers = Customer::query()->orderBy('name')->get();
-        $products = Product::query()->with('unit')->orderBy('name')->get();
+        $supervisors = $siteService->eligibleSupervisors($company);
+        $products = Product::query()->with(['category', 'unit', 'images'])->orderBy('name')->get();
         $suppliers = Supplier::query()->orderBy('name')->get();
         $warehouses = Warehouse::query()->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
-        $defaultVatPercent = (float) ($order->vat_percent ?? $companyContext->getCompany()?->vat_percent ?? 15.0);
+        $defaultVatPercent = (float) ($order->vat_percent ?? $company?->vat_percent ?? 15.0);
 
         return view('company.orders.edit', compact(
             'order',
             'sites',
             'customers',
+            'supervisors',
             'products',
             'suppliers',
             'warehouses',
@@ -240,6 +258,8 @@ class OrderController extends Controller
 
         $tenantId = $tenantContext->getTenantId();
         $companyId = $companyContext->getCompanyId();
+        $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
         if (empty($allowedCodes)) {
@@ -249,6 +269,7 @@ class OrderController extends Controller
         $validated = $request->validate([
             'site_id' => ['required', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
             'customer_id' => ['nullable', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'site_manager_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'expected_delivery_date' => ['nullable', 'date'],
             'priority' => ['nullable', 'string', 'max:30'],
             'is_lpo' => ['nullable', 'boolean'],
@@ -268,12 +289,9 @@ class OrderController extends Controller
         ]);
 
         $currency = strtoupper(trim((string) $validated['currency']));
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
-        $exchangeRate = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
 
-        DB::transaction(function () use ($order, $validated, $tenantId, $companyId, $currency, $exchangeRate): void {
+        DB::transaction(function () use ($order, $validated, $tenantId, $companyId, $currency, $exchangeRate, $company): void {
             $subtotal = 0.0;
             foreach ($validated['items'] as $item) {
                 $unitPrice = (float) ($item['unit_price'] ?? 0);
@@ -281,12 +299,13 @@ class OrderController extends Controller
             }
             $otherCharges = (float) ($validated['other_charges'] ?? 0);
             $vatPercent = (float) ($validated['vat_percent'] ?? 0);
-            $totalVat = round(($subtotal + $otherCharges) * ($vatPercent / 100), 2);
+            $totalVat = round($subtotal * ($vatPercent / 100), 2);
             $grandTotal = round($subtotal + $otherCharges + $totalVat, 2);
 
             $order->update([
                 'site_id' => $validated['site_id'],
                 'customer_id' => $validated['customer_id'] ?? null,
+                'site_manager_id' => $validated['site_manager_id'] ?? null,
                 'expected_delivery_date' => $validated['expected_delivery_date'] ?? null,
                 'priority' => $validated['priority'] ?? 'normal',
                 'is_lpo' => (bool) ($validated['is_lpo'] ?? false),
@@ -298,6 +317,8 @@ class OrderController extends Controller
                 'grand_total' => $grandTotal,
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
+                'base_currency_code' => $company->default_currency_code,
+                'base_currency_amount' => round($grandTotal * $exchangeRate, 2),
                 'note' => $validated['note'] ?? null,
             ]);
 
@@ -320,6 +341,8 @@ class OrderController extends Controller
             }
         });
 
+        app(OrderInvoiceService::class)->syncForOrder($order->fresh());
+
         return redirect()->route('company.orders.index')->with('status', 'Order updated.');
     }
 
@@ -329,6 +352,11 @@ class OrderController extends Controller
             return back()->withErrors(['order' => "Cannot delete order #{$order->order_number} because its status is {$order->status}."]);
         }
 
+        if ($order->salesInvoices()->where('status', 'confirmed')->exists()) {
+            return back()->withErrors(['order' => "Cannot delete order #{$order->order_number} because it has confirmed invoices."]);
+        }
+
+        $order->salesInvoices()->where('status', 'draft')->update(['site_order_id' => null]);
         $order->items()->delete();
         $order->delete();
 
@@ -364,25 +392,18 @@ class OrderController extends Controller
     }
 
     /**
-     * @return array{0: \Illuminate\Database\Eloquent\Collection<int, \App\Models\CompanyCurrency>, 1: string}
+     * @return array{0: Collection<int, CompanyCurrency>, 1: string}
      */
     private function currencyContext(CompanyContext $companyContext, CurrencyService $currencyService): array
     {
         $company = $companyContext->getCompany();
         if (! $company) {
-            return [new \Illuminate\Database\Eloquent\Collection(), 'USD'];
+            return [new Collection, 'USD'];
         }
 
         $enabled = $currencyService->enabledForCompany($company);
         $default = $company->default_currency_code ?: ($enabled->first()?->currency?->code ?? 'USD');
 
         return [$enabled, $default];
-    }
-
-    private function rateForCode($enabledCurrencies, string $code): float
-    {
-        $match = $enabledCurrencies->first(fn ($cc) => strtoupper((string) $cc->currency?->code) === strtoupper($code));
-
-        return (float) ($match?->exchange_rate ?: 1.0);
     }
 }

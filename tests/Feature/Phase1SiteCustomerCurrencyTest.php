@@ -15,6 +15,7 @@ use App\Services\CurrencyService;
 use App\Services\TenantProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class Phase1SiteCustomerCurrencyTest extends TestCase
@@ -172,6 +173,41 @@ class Phase1SiteCustomerCurrencyTest extends TestCase
             ->assertRedirect();
 
         $this->assertSame('AED', $site->fresh()->budget_currency_code);
+    }
+
+    public function test_default_currency_rebases_future_rates_and_rejects_implicit_foreign_rates(): void
+    {
+        [, $company] = $this->provisionTenantWithAdmin('Rate Rebase Co', 'rates@test.com');
+        $inr = Currency::query()->where('code', 'INR')->firstOrFail();
+        $aed = Currency::query()->where('code', 'AED')->firstOrFail();
+        $eur = Currency::query()->where('code', 'EUR')->firstOrFail();
+        $currencies = app(CurrencyService::class);
+        $currencies->enableCurrency($company, $inr->id, 0.012);
+        $currencies->enableCurrency($company, $aed->id, 0.272);
+
+        $currencies->setDefaultCurrency($company, $inr->id);
+        $this->assertSame('INR', $company->fresh()->default_currency_code);
+        $this->assertEquals(1.0, $currencies->transactionRateFor($company, 'INR'));
+        $this->assertEqualsWithDelta(22.666667, $currencies->transactionRateFor($company, 'AED'), 0.000001);
+        $this->assertSame(23.0, $currencies->transactionRateFor($company, 'AED', 23.0));
+
+        try {
+            $currencies->transactionRateFor($company, 'EUR');
+            $this->fail('A currency that is not enabled must not silently use a rate of 1.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('currency', $exception->errors());
+        }
+
+        try {
+            $currencies->transactionRateFor($company, 'INR', 2.0);
+            $this->fail('The company default currency rate must remain 1.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('exchange_rate', $exception->errors());
+        }
+
+        $usd = Currency::query()->where('code', 'USD')->firstOrFail();
+        $currencies->setDefaultCurrency($company, $usd->id);
+        $this->assertEqualsWithDelta(0.272, $currencies->transactionRateFor($company, 'AED'), 0.000001);
     }
 
     public function test_customer_crud_multi_site_and_safe_deletion(): void

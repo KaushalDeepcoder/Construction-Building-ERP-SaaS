@@ -9,23 +9,51 @@ use App\Models\OrderItem;
 use App\Models\OrderReturnItem;
 use App\Models\Product;
 use App\Models\Purchase;
-use App\Models\PurchaseItem;
 use App\Models\SalesInvoice;
 use App\Models\Site;
-use App\Models\StockMovement;
-use App\Models\Supplier;
+use App\Models\SiteStockBalance;
 use App\Models\WastageItem;
+use App\Services\CompanyContext;
+use App\Services\TenantContext;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class ErpReportService
 {
+    public function siteStockReport(array $filters = [], int $perPage = 25): LengthAwarePaginator
+    {
+        return SiteStockBalance::query()
+            ->with(['site', 'product.category', 'product.unit'])
+            ->where('tenant_id', app(TenantContext::class)->getTenantId())
+            ->where('company_id', app(CompanyContext::class)->getCompanyId())
+            ->where('quantity', '>', 0)
+            ->when(! empty($filters['site_id']), fn ($query) => $query->where('site_id', (int) $filters['site_id']))
+            ->when(! empty($filters['product_id']), fn ($query) => $query->where('product_id', (int) $filters['product_id']))
+            ->when(array_key_exists('permitted_site_ids', $filters), fn ($query) => $query->whereIn('site_id', $filters['permitted_site_ids']))
+            ->when(! empty($filters['search']), function ($query) use ($filters): void {
+                $search = trim((string) $filters['search']);
+                $query->whereHas('product', fn ($product) => $product
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('sku', 'like', "%{$search}%"));
+            })
+            ->orderBy('site_id')
+            ->orderBy('product_id')
+            ->paginate($perPage)
+            ->withQueryString();
+    }
+
     public function stockReport(array $filters = [], int $perPage = 15): LengthAwarePaginator
     {
         $query = Product::query()
             ->with(['category', 'unit'])
-            ->leftJoin('inventory_stocks', 'inventory_stocks.product_id', '=', 'products.id')
+            ->where('products.tenant_id', app(TenantContext::class)->getTenantId())
+            ->where('products.company_id', app(CompanyContext::class)->getCompanyId())
+            ->leftJoin('inventory_stocks', function ($join): void {
+                $join->on('inventory_stocks.product_id', '=', 'products.id')
+                    ->where('inventory_stocks.tenant_id', app(TenantContext::class)->getTenantId())
+                    ->where('inventory_stocks.company_id', app(CompanyContext::class)->getCompanyId());
+            })
             ->select(
                 'products.*',
                 DB::raw('COALESCE(SUM(inventory_stocks.quantity), products.available_qty, 0) as current_qty')

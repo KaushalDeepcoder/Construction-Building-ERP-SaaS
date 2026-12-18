@@ -10,7 +10,7 @@ use Illuminate\Validation\ValidationException;
 
 class OrderWorkflowService
 {
-    public function __construct(private readonly StockLedgerService $stockLedger) {}
+    public function __construct(private readonly StockLedgerService $stockLedger, private readonly SiteStockService $siteStock) {}
 
     public function approve(Order $order, ?int $userId = null): Order
     {
@@ -58,6 +58,12 @@ class OrderWorkflowService
                     $pid = (int) ($cp['product_id'] ?? 0);
                     $qty = (float) ($cp['quantity'] ?? 0) * (float) $custom->quantity;
                     if ($pid > 0 && $qty > 0 && ! $this->stockLedger->hasReferenceMovement(Order::class, $locked->id, 'out', $pid, 'workshop_store')) {
+                        if ($locked->site_id) {
+                            $this->siteStock->change((int) $locked->site_id, $pid, $qty, 'out', 'workshop_store', $locked, $userId, "Order #{$locked->order_number} custom product deduction");
+
+                            continue;
+                        }
+
                         $this->stockLedger->adjustStock(
                             productId: $pid,
                             quantity: $qty,
@@ -119,8 +125,20 @@ class OrderWorkflowService
             if (in_array($locked->status, ['approved', 'outfordelivery'], true)) {
                 foreach ($locked->items as $item) {
                     $location = $this->resolveLocation($locked, $item);
-                    if ($this->stockLedger->hasReferenceMovement(Order::class, $locked->id, 'out', $item->product_id, $location)
-                        && ! $this->stockLedger->hasReferenceMovement(Order::class, $locked->id, 'in', $item->product_id, $location)) {
+                    $siteScoped = $locked->site_id !== null;
+                    $hasOut = $siteScoped
+                        ? $this->siteStock->hasMovement($item, $item->product_id, 'out', (int) $locked->site_id, $location)
+                        : $this->stockLedger->hasReferenceMovement(Order::class, $locked->id, 'out', $item->product_id, $location);
+                    $hasIn = $siteScoped
+                        ? $this->siteStock->hasMovement($item, $item->product_id, 'in', (int) $locked->site_id, $location)
+                        : $this->stockLedger->hasReferenceMovement(Order::class, $locked->id, 'in', $item->product_id, $location);
+                    if ($hasOut && ! $hasIn) {
+                        if ($siteScoped) {
+                            $this->siteStock->change((int) $locked->site_id, $item->product_id, (float) $item->quantity, 'in', $location, $item, $userId, "Order #{$locked->order_number} rejected - stock restored");
+
+                            continue;
+                        }
+
                         $this->stockLedger->adjustStock(
                             productId: $item->product_id,
                             quantity: (float) $item->quantity,
@@ -161,13 +179,23 @@ class OrderWorkflowService
         $location = $this->resolveLocation($order, $item);
 
         // Duplicate-posting guard
-        if ($this->stockLedger->hasReferenceMovement(Order::class, $order->id, 'out', $item->product_id, $location)) {
+        $siteScoped = $order->site_id !== null;
+        $duplicate = $siteScoped
+            ? $this->siteStock->hasMovement($item, $item->product_id, 'out', (int) $order->site_id, $location)
+            : $this->stockLedger->hasReferenceMovement(Order::class, $order->id, 'out', $item->product_id, $location);
+        if ($duplicate) {
             return;
         }
 
         $note = $product->store === 'lpo' && $item->supplier_id
             ? "Order #{$order->id} - LPO Stock Deducted (supplier {$item->supplier_id})"
             : "Order #{$order->order_number} stock deducted";
+
+        if ($siteScoped) {
+            $this->siteStock->change((int) $order->site_id, $item->product_id, (float) $item->quantity, 'out', $location, $item, $userId, $note);
+
+            return;
+        }
 
         $this->stockLedger->adjustStock(
             productId: $item->product_id,

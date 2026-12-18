@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Company;
 use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\BankAccount;
+use App\Models\CashInHand;
+use App\Models\CompanyCurrency;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Product;
@@ -13,8 +15,10 @@ use App\Models\SiteBudget;
 use App\Models\User;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
+use App\Services\Erp\CashInHandService;
 use App\Services\ErpLedgerService;
 use App\Services\TenantContext;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -72,6 +76,7 @@ class ExpenseController extends Controller
         $employees = User::query()->where('is_super_admin', false)->orderBy('name')->get();
         $expenseCategories = ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get();
         $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
+        $cashInHandHolders = CashInHand::query()->with(['user', 'site'])->where('is_active', true)->orderBy('id')->get();
         $products = Product::query()->where('is_active', true)->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
@@ -80,6 +85,7 @@ class ExpenseController extends Controller
             'employees',
             'expenseCategories',
             'bankAccounts',
+            'cashInHandHolders',
             'products',
             'enabledCurrencies',
             'defaultCurrencyCode'
@@ -95,6 +101,7 @@ class ExpenseController extends Controller
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
         if (empty($allowedCodes)) {
@@ -106,6 +113,7 @@ class ExpenseController extends Controller
             'site_id' => ['nullable', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
             'account_id' => ['nullable', Rule::exists('accounts', 'id')->where('tenant_id', $tenantId)],
             'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
+            'cash_in_hand_id' => ['nullable', Rule::exists('cash_in_hands', 'id')->where('tenant_id', $tenantId)],
             'expense_category_id' => ['nullable', Rule::exists('expense_categories', 'id')->where('tenant_id', $tenantId)],
             'category' => ['required_without:expense_category_id', 'nullable', 'string', 'max:100'],
             'title' => ['nullable', 'string', 'max:191'],
@@ -152,15 +160,15 @@ class ExpenseController extends Controller
         }
 
         $paymentMethod = (string) ($validated['payment_method'] ?? 'cash');
-        if ($paymentMethod === 'cash') {
+        if (in_array($paymentMethod, ['cash', 'cash_in_hand'], true)) {
             $validated['bank_account_id'] = null;
+        }
+        if ($paymentMethod === 'cash_in_hand' && empty($validated['cash_in_hand_id'])) {
+            return back()->withInput()->withErrors(['cash_in_hand_id' => 'Please select a Cash In-hand holder.']);
         }
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
-        $exchangeRate = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
 
         $title = trim((string) ($validated['title'] ?? ''));
         if ($title === '') {
@@ -175,13 +183,31 @@ class ExpenseController extends Controller
         $validated['currency'] = $currency;
         $validated['exchange_rate'] = $exchangeRate;
         $validated['default_amount'] = round($amount * $exchangeRate, 2);
+        $validated['base_currency_code'] = $company->default_currency_code;
+        $validated['base_currency_amount'] = $validated['default_amount'];
         $validated['payment_method'] = $paymentMethod;
         $validated['items'] = $items ?: null;
         $validated['note_lines'] = $noteLines ?: null;
         $validated['notes'] = ! empty($noteLines) ? implode("\n", $noteLines) : ($validated['notes'] ?? null);
         $validated['attachments'] = $attachments ?: null;
 
-        $ledger->recordExpense($validated);
+        DB::transaction(function () use ($ledger, $validated, $paymentMethod, $title, $request): void {
+            $ledger->recordExpense($validated);
+
+            if ($paymentMethod === 'cash_in_hand' && ! empty($validated['cash_in_hand_id'])) {
+                $holder = CashInHand::query()->findOrFail($validated['cash_in_hand_id']);
+                app(CashInHandService::class)->record(
+                    $holder,
+                    'out',
+                    (float) $validated['default_amount'],
+                    (string) $validated['expense_date'],
+                    null,
+                    null,
+                    "Expense: {$title}",
+                    $request->user()?->id
+                );
+            }
+        });
 
         return redirect()->route('company.expenses.index')->with('status', 'Expense recorded.');
     }
@@ -192,6 +218,7 @@ class ExpenseController extends Controller
         $employees = User::query()->where('is_super_admin', false)->orderBy('name')->get();
         $expenseCategories = ExpenseCategory::query()->where('is_active', true)->orderBy('name')->get();
         $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
+        $cashInHandHolders = CashInHand::query()->with(['user', 'site'])->where('is_active', true)->orderBy('id')->get();
         $products = Product::query()->where('is_active', true)->orderBy('name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
 
@@ -201,6 +228,7 @@ class ExpenseController extends Controller
             'employees',
             'expenseCategories',
             'bankAccounts',
+            'cashInHandHolders',
             'products',
             'enabledCurrencies',
             'defaultCurrencyCode'
@@ -215,6 +243,8 @@ class ExpenseController extends Controller
         CurrencyService $currencyService
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
+        $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
         if (empty($allowedCodes)) {
@@ -225,6 +255,7 @@ class ExpenseController extends Controller
             'user_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'site_id' => ['nullable', Rule::exists('sites', 'id')->where('tenant_id', $tenantId)],
             'bank_account_id' => ['nullable', Rule::exists('bank_accounts', 'id')->where('tenant_id', $tenantId)],
+            'cash_in_hand_id' => ['nullable', Rule::exists('cash_in_hands', 'id')->where('tenant_id', $tenantId)],
             'expense_category_id' => ['nullable', Rule::exists('expense_categories', 'id')->where('tenant_id', $tenantId)],
             'category' => ['required_without:expense_category_id', 'nullable', 'string', 'max:100'],
             'title' => ['nullable', 'string', 'max:191'],
@@ -271,15 +302,15 @@ class ExpenseController extends Controller
         }
 
         $paymentMethod = (string) ($validated['payment_method'] ?? 'cash');
-        if ($paymentMethod === 'cash') {
+        if (in_array($paymentMethod, ['cash', 'cash_in_hand'], true)) {
             $validated['bank_account_id'] = null;
+        }
+        if ($paymentMethod === 'cash_in_hand' && empty($validated['cash_in_hand_id'])) {
+            return back()->withInput()->withErrors(['cash_in_hand_id' => 'Please select a Cash In-hand holder.']);
         }
 
         $currency = strtoupper(trim((string) $validated['currency']));
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
-        $exchangeRate = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
         $newDefaultAmount = round($amount * $exchangeRate, 2);
 
         $title = trim((string) ($validated['title'] ?? ''));
@@ -289,7 +320,7 @@ class ExpenseController extends Controller
                 : ($validated['category'] ?? $expense->title);
         }
 
-        DB::transaction(function () use ($expense, $validated, $title, $amount, $currency, $exchangeRate, $newDefaultAmount, $paymentMethod, $items, $noteLines, $attachments): void {
+        DB::transaction(function () use ($expense, $validated, $title, $amount, $currency, $exchangeRate, $newDefaultAmount, $paymentMethod, $items, $noteLines, $attachments, $company): void {
             $oldDefaultAmount = (float) ($expense->default_amount ?: $expense->toDefaultAmount((float) $expense->amount));
 
             if ($expense->bank_account_id) {
@@ -310,6 +341,8 @@ class ExpenseController extends Controller
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
                 'default_amount' => $newDefaultAmount,
+                'base_currency_code' => $company->default_currency_code,
+                'base_currency_amount' => $newDefaultAmount,
                 'payment_method' => $paymentMethod,
                 'reference' => $validated['reference'] ?? null,
                 'expense_date' => $validated['expense_date'],
@@ -389,25 +422,18 @@ class ExpenseController extends Controller
     }
 
     /**
-     * @return array{0: \Illuminate\Database\Eloquent\Collection<int, \App\Models\CompanyCurrency>, 1: string}
+     * @return array{0: Collection<int, CompanyCurrency>, 1: string}
      */
     private function currencyContext(CompanyContext $companyContext, CurrencyService $currencyService): array
     {
         $company = $companyContext->getCompany();
         if (! $company) {
-            return [new \Illuminate\Database\Eloquent\Collection(), 'USD'];
+            return [new Collection, 'USD'];
         }
 
         $enabled = $currencyService->enabledForCompany($company);
         $default = $company->default_currency_code ?: ($enabled->first()?->currency?->code ?? 'USD');
 
         return [$enabled, $default];
-    }
-
-    private function rateForCode($enabledCurrencies, string $code): float
-    {
-        $match = $enabledCurrencies->first(fn ($cc) => strtoupper((string) $cc->currency?->code) === strtoupper($code));
-
-        return (float) ($match?->exchange_rate ?: 1.0);
     }
 }

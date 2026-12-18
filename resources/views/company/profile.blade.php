@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="mx-auto max-w-3xl space-y-6">
+<div class="space-y-6">
     <x-erp.page-header title="My Profile" subtitle="Update your personal profile details and photo." />
 
     <x-erp.alert-banner />

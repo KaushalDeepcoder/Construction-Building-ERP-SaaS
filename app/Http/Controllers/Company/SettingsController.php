@@ -169,7 +169,7 @@ class SettingsController extends Controller
         $currencyService->enableCurrency(
             $company,
             $currencyId,
-            (float) ($validated['exchange_rate'] ?? 1.0),
+            isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null,
             (bool) ($validated['is_default'] ?? false)
         );
 

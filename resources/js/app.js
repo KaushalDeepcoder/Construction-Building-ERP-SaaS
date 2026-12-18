@@ -9,16 +9,20 @@ import { initDatePickers } from "./components/date-picker";
 import { initImageLightbox } from "./components/image-lightbox";
 import { initImagePreviews } from "./components/image-preview";
 import { initMultiSelects } from "./components/multi-select";
+import { initSelectPickers, observeSelectPickers } from "./components/select-picker";
 import { registerLayoutStores } from "./components/store-init";
 import { initProductMaterialRows } from "./modules/products/form";
 import { initPermissionMatrix } from "./modules/roles/permissions";
 import { initSiteBudgetCurrency } from "./modules/sites/budget-currency";
+import { initSiteStockTransferForm } from "./modules/site-stock-transfer";
+import { initInventoryReport } from "./modules/inventory-report";
 import registerUi from "./ui";
 
 window.Alpine = Alpine;
 window.createPopper = createPopper;
 window.flatpickr = flatpickr;
 window.initDatePickers = initDatePickers;
+window.initSelectPickers = initSelectPickers;
 
 registerLayoutStores(Alpine);
 
@@ -98,10 +102,14 @@ document.addEventListener("DOMContentLoaded", () => {
     initImageLightbox();
     initConfirmations();
     initDatePickers();
+    initSelectPickers();
+    observeSelectPickers();
     initMultiSelects();
     initPermissionMatrix();
     initProductMaterialRows();
     initSiteBudgetCurrency();
+    initSiteStockTransferForm();
+    initInventoryReport();
     // Map imports
     if (document.querySelector("#mapOne")) {
         import("./components/maps/world-map").then((module) => module.initMap());

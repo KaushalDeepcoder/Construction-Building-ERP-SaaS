@@ -20,10 +20,6 @@
             <input type="text" name="name" value="{{ old('name', $product->name ?? '') }}" required placeholder="Enter product name" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
         </div>
         <div>
-            <label class="mb-1 block text-sm font-medium">SKU</label>
-            <input type="text" name="sku" value="{{ old('sku', $product->sku ?? '') }}" placeholder="Auto-generated if blank" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-        </div>
-        <div>
             <label class="mb-1 block text-sm font-medium">Category</label>
             <select name="category_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
                 <option value="">Select Category</option>
@@ -50,6 +46,10 @@
         <div>
             <label class="mb-1 block text-sm font-medium">Price</label>
             <input type="number" step="0.01" min="0" name="price" value="{{ $currentPrice }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+        </div>
+        <div>
+            <label class="mb-1 block text-sm font-medium">Available Qty</label>
+            <input type="number" step="0.001" min="0" name="available_qty" value="{{ old('available_qty', $product->available_qty ?? 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
         </div>
         <div class="flex items-center pt-6">
             <label class="inline-flex items-center gap-2 text-sm">

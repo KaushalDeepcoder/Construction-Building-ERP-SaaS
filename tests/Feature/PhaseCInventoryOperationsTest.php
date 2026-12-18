@@ -26,7 +26,7 @@ use App\Models\WastageItem;
 use App\Services\CompanyContext;
 use App\Services\Erp\OrderWorkflowService;
 use App\Services\Erp\PurchaseReceivingService;
-use App\Services\Erp\StockLedgerService;
+use App\Services\Erp\SiteStockService;
 use App\Services\Erp\WastageReturnService;
 use App\Services\TenantContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -87,6 +87,7 @@ class PhaseCInventoryOperationsTest extends TestCase
             'reference_no' => 'PO-001',
             'supplier_id' => $sup->id,
             'warehouse_id' => $wh->id,
+            'site_id' => $site->id,
             'purchase_date' => now()->toDateString(),
             'subtotal' => 800,
             'tax_amount' => 120,
@@ -107,15 +108,14 @@ class PhaseCInventoryOperationsTest extends TestCase
         // Calling receive again must NOT duplicate stock!
         $receiving->receive($purchase, $user->id);
 
-        $balance = app(StockLedgerService::class)->availableBalance($prod->id, $wh->id, 'hardware_store');
+        $balance = app(SiteStockService::class)->balance($site->id, $prod->id, 'hardware_store');
         $this->assertEquals(100.0, $balance);
     }
 
     public function test_order_approval_deduction_rejection_restore_and_wastage_return_idempotency(): void
     {
         [$tenant, $company, $user, $wh, $site, $sup, $prod] = $this->setupTenantCompany();
-        $ledger = app(StockLedgerService::class);
-        $ledger->adjustStock($prod->id, 100, 'in', $wh->id, null, 'Initial stock', null, 'Init', 'hardware_store', $user->id);
+        app(SiteStockService::class)->change($site->id, $prod->id, 100, 'in', 'hardware_store', (object) ['id' => 999], $user->id, 'Initial stock');
 
         // Create Order via HTTP
         $this->actingAs($user)
@@ -134,7 +134,7 @@ class PhaseCInventoryOperationsTest extends TestCase
         $workflow->approve($order, $user->id);
         // Second approve call -> duplicate guard keeps balance 70
         $workflow->approve($order, $user->id);
-        $this->assertEquals(70.0, $ledger->availableBalance($prod->id, $wh->id, 'hardware_store'));
+        $this->assertEquals(70.0, app(SiteStockService::class)->balance($site->id, $prod->id, 'hardware_store'));
 
         // Wastage of 5 -> balance 65 (idempotent on re-approve)
         $wastage = Wastage::create([
@@ -157,7 +157,7 @@ class PhaseCInventoryOperationsTest extends TestCase
 
         $wr = app(WastageReturnService::class);
         $wr->approveWastage($wastage, $user->id);
-        $this->assertEquals(65.0, $ledger->availableBalance($prod->id, $wh->id, 'hardware_store'));
+        $this->assertEquals(65.0, app(SiteStockService::class)->balance($site->id, $prod->id, 'hardware_store'));
 
         // Return of 10 -> balance 75
         $ret = OrderReturn::create([
@@ -179,11 +179,11 @@ class PhaseCInventoryOperationsTest extends TestCase
         ]);
 
         $wr->approveReturn($ret, $user->id);
-        $this->assertEquals(75.0, $ledger->availableBalance($prod->id, $wh->id, 'hardware_store'));
+        $this->assertEquals(75.0, app(SiteStockService::class)->balance($site->id, $prod->id, 'hardware_store'));
 
         // Reject order -> restores 30 -> balance 105
         $workflow->reject($order, 'Cancelled by site', $user->id);
-        $this->assertEquals(105.0, $ledger->availableBalance($prod->id, $wh->id, 'hardware_store'));
+        $this->assertEquals(105.0, app(SiteStockService::class)->balance($site->id, $prod->id, 'hardware_store'));
 
         // Sales Invoice creation & confirmation
         $this->actingAs($user)

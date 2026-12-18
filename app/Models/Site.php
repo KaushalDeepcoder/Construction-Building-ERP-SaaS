@@ -94,6 +94,11 @@ class Site extends Model
         return $this->hasMany(SiteBudget::class);
     }
 
+    public function stockBalances(): HasMany
+    {
+        return $this->hasMany(SiteStockBalance::class);
+    }
+
     public function purchases(): HasMany
     {
         return $this->hasMany(Purchase::class);

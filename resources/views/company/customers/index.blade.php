@@ -5,7 +5,7 @@
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h1 class="text-2xl font-bold text-gray-900 dark:text-white">Customers</h1>
-            <p class="text-sm text-gray-500">Manage customer accounts, balances, and assigned sites.</p>
+            <p class="text-sm text-gray-500">Manage customer accounts and assigned sites.</p>
         </div>
         <a href="{{ route('company.customers.create') }}" class="inline-flex items-center justify-center rounded-lg bg-brand-500 px-4 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-brand-600">+ Add Customer</a>
     </div>
@@ -35,7 +35,6 @@
                     </th>
                     <th class="px-5 py-3">Contact</th>
                     <th class="px-5 py-3">Sites</th>
-                    <th class="px-5 py-3">Balance</th>
                     <th class="px-5 py-3">Status</th>
                     <th class="px-5 py-3 text-right">Actions</th>
                 </tr>
@@ -51,7 +50,6 @@
                             <div class="text-gray-400">{{ $c->email ?? '' }}</div>
                         </td>
                         <td class="px-5 py-3">{{ $c->sites_count ?? 0 }}</td>
-                        <td class="px-5 py-3 font-medium">{{ \App\Support\Money::format($c->current_balance) }}</td>
                         <td class="px-5 py-3">
                             <form method="POST" action="{{ route('company.customers.toggle-status', $c) }}" class="inline">
                                 @csrf @method('PATCH')
@@ -70,7 +68,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6" class="px-5 py-8 text-center text-gray-500">No customers found.</td></tr>
+                    <tr><td colspan="5" class="px-5 py-8 text-center text-gray-500">No customers found.</td></tr>
                 @endforelse
             </tbody>
         </table>

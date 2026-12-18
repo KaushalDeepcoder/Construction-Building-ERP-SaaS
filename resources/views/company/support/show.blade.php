@@ -1,7 +1,7 @@
 @extends('layouts.app')
 
 @section('content')
-<div class="mx-auto max-w-3xl space-y-6">
+<div class="space-y-6">
     <div class="flex items-center justify-between">
         <h1 class="text-2xl font-bold">{{ $ticket->ticket_number }}: {{ $ticket->subject }}</h1>
         <a href="{{ route('company.support.index') }}" class="text-sm text-gray-500">&larr; Back</a>

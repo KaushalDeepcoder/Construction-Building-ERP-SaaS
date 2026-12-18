@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 class PurchaseReceivingService
 {
-    public function __construct(private readonly StockLedgerService $stockLedger) {}
+    public function __construct(private readonly StockLedgerService $stockLedger, private readonly SiteStockService $siteStock) {}
 
     public function receive(Purchase $purchase, ?int $userId = null): Purchase
     {
@@ -23,12 +23,31 @@ class PurchaseReceivingService
 
                 $location = $item->stock_location ?: 'main';
 
-                // Duplicate-receipt guard per purchase, product, and location
-                if ($this->stockLedger->hasReferenceMovement(Purchase::class, $locked->id, 'in', $product->id, $location)) {
+                $siteScoped = $locked->site_id !== null;
+                $reference = $siteScoped ? $item : $locked;
+                $duplicate = $siteScoped
+                    ? $this->siteStock->hasMovement($item, $product->id, 'in', (int) $locked->site_id, $location)
+                    : $this->stockLedger->hasReferenceMovement(Purchase::class, $locked->id, 'in', $product->id, $location);
+                if ($duplicate) {
                     continue;
                 }
 
                 $stockQty = $product->purchaseQtyToStock((float) $item->quantity);
+
+                if ($siteScoped) {
+                    $this->siteStock->change(
+                        siteId: (int) $locked->site_id,
+                        productId: $product->id,
+                        quantity: $stockQty,
+                        direction: 'in',
+                        location: $location,
+                        reference: $reference,
+                        userId: $userId,
+                        notes: "Purchase #{$locked->reference_no} received"
+                    );
+
+                    continue;
+                }
 
                 $this->stockLedger->adjustStock(
                     productId: $product->id,

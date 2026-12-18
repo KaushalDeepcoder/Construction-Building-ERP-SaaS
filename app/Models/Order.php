@@ -40,6 +40,8 @@ class Order extends Model
         'grand_total',
         'currency',
         'exchange_rate',
+        'base_currency_code',
+        'base_currency_amount',
         'product_status',
         'note',
         'rejected_note',
@@ -59,6 +61,7 @@ class Order extends Model
             'total_vat' => 'decimal:2',
             'grand_total' => 'decimal:2',
             'exchange_rate' => 'decimal:6',
+            'base_currency_amount' => 'decimal:2',
             'product_status' => 'array',
         ];
     }
@@ -98,6 +101,11 @@ class Order extends Model
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    public function salesInvoices(): HasMany
+    {
+        return $this->hasMany(SalesInvoice::class, 'site_order_id');
     }
 
     public function customProducts(): HasMany

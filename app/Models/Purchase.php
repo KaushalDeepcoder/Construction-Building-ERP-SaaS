@@ -31,6 +31,8 @@ class Purchase extends Model
         'total_amount',
         'currency',
         'exchange_rate',
+        'base_currency_code',
+        'base_currency_amount',
         'status',
         'notes',
         'created_by',
@@ -46,6 +48,7 @@ class Purchase extends Model
             'tax_amount' => 'decimal:2',
             'total_amount' => 'decimal:2',
             'exchange_rate' => 'decimal:6',
+            'base_currency_amount' => 'decimal:2',
         ];
     }
 

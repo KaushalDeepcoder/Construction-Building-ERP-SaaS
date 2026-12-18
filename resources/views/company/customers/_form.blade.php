@@ -12,7 +12,7 @@
     </div>
 @endif
 
-<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+<div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
     <div>
         <label class="mb-1 block text-sm font-medium">Name *</label>
         <input type="text" name="name" value="{{ old('name', $customer->name ?? '') }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
@@ -28,12 +28,6 @@
         <input type="text" name="phone" value="{{ old('phone', $customer->phone ?? '') }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
         @error('phone')<p class="mt-1 text-xs text-error-600">{{ $message }}</p>@enderror
     </div>
-    @if (! $isEdit)
-        <div>
-            <label class="mb-1 block text-sm font-medium">Opening Balance</label>
-            <input type="number" step="0.01" name="opening_balance" value="{{ old('opening_balance', 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-        </div>
-    @endif
 </div>
 
 <div>

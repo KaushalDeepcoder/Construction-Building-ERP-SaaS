@@ -73,6 +73,11 @@ class Product extends Model
         return $this->hasMany(InventoryStock::class);
     }
 
+    public function siteStockBalances(): HasMany
+    {
+        return $this->hasMany(SiteStockBalance::class);
+    }
+
     public function images(): HasMany
     {
         return $this->hasMany(ProductImage::class)->orderBy('sort_order');

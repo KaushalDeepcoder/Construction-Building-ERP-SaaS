@@ -22,6 +22,7 @@ class SalesInvoice extends Model
         'number',
         'status',
         'invoice_date',
+        'invoice_amount',
         'subtotal',
         'total_discount',
         'total_vat',
@@ -36,6 +37,7 @@ class SalesInvoice extends Model
         return [
             'invoice_date' => 'date',
             'confirmed_at' => 'datetime',
+            'invoice_amount' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'total_discount' => 'decimal:2',
             'total_vat' => 'decimal:2',
@@ -60,6 +62,46 @@ class SalesInvoice extends Model
 
     public function items(): HasMany
     {
-        return $this->hasMany(SalesInvoiceItem::class);
+        return $this->hasMany(SalesInvoiceItem::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function billedAmount(): float
+    {
+        if ($this->invoice_amount !== null) {
+            return round((float) $this->invoice_amount, 2);
+        }
+
+        return round((float) $this->grand_total, 2);
+    }
+
+    public function isPartial(): bool
+    {
+        return $this->invoice_amount !== null;
+    }
+
+    public function isAutoOrderInvoice(): bool
+    {
+        return $this->site_order_id !== null && $this->number === 'INV-ORD'.$this->site_order_id;
+    }
+
+    public function revenueNet(): float
+    {
+        $grand = (float) $this->grand_total;
+        $vat = (float) $this->total_vat;
+        $net = $this->subtotal !== null && (float) $this->subtotal > 0
+            ? (float) $this->subtotal
+            : max(0.0, $grand - $vat);
+        $billed = $this->billedAmount();
+
+        if ($this->invoice_amount === null || $grand <= 0.009 || abs($billed - $grand) < 0.009) {
+            return round($net, 2);
+        }
+
+        return round($billed * ($net / $grand), 2);
     }
 }

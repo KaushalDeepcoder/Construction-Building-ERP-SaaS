@@ -16,9 +16,11 @@ use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\SiteBudget;
 use App\Models\Supplier;
+use App\Models\Warehouse;
 use App\Models\WarehouseTransfer;
 use App\Models\Wastage;
 use App\Services\Erp\PurchaseToOrderService;
+use App\Services\Erp\SiteStockService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -64,7 +66,7 @@ class ErpLedgerService
             $vatPercent = round((float) ($data['vat_percent'] ?? 0), 2);
             $tax = isset($data['tax_amount'])
                 ? round((float) $data['tax_amount'], 2)
-                : round(($subtotal + $otherCharges) * ($vatPercent / 100), 2);
+                : round($subtotal * ($vatPercent / 100), 2);
             $total = round($subtotal + $otherCharges + $tax, 2);
 
             $currency = strtoupper(trim((string) ($data['currency'] ?? 'USD'))) ?: 'USD';
@@ -73,7 +75,7 @@ class ErpLedgerService
                 $exchangeRate = 1.0;
             }
 
-            $warehouseId = $data['warehouse_id'] ?? \App\Models\Warehouse::query()->value('id');
+            $warehouseId = $data['warehouse_id'] ?? Warehouse::query()->value('id');
 
             $purchase = Purchase::create([
                 'company_id' => $data['company_id'] ?? null,
@@ -90,6 +92,8 @@ class ErpLedgerService
                 'total_amount' => $total,
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
+                'base_currency_code' => $data['base_currency_code'] ?? app(CompanyContext::class)->getCompany()?->default_currency_code,
+                'base_currency_amount' => round($total * $exchangeRate, 2),
                 'status' => 'received',
                 'notes' => $data['notes'] ?? null,
                 'created_by' => $userId,
@@ -100,7 +104,7 @@ class ErpLedgerService
                 $price = (float) $item['unit_price'];
                 $lineTotal = round($qty * $price, 2);
 
-                PurchaseItem::create([
+                $purchaseItem = PurchaseItem::create([
                     'purchase_id' => $purchase->id,
                     'product_id' => $item['product_id'],
                     'quantity' => $qty,
@@ -108,7 +112,19 @@ class ErpLedgerService
                     'line_total' => $lineTotal,
                 ]);
 
-                if ($warehouseId) {
+                if (! empty($data['site_id'])) {
+                    $product = Product::query()->findOrFail($item['product_id']);
+                    app(SiteStockService::class)->change(
+                        (int) $data['site_id'],
+                        (int) $item['product_id'],
+                        $product->purchaseQtyToStock($qty),
+                        'in',
+                        (string) ($item['stock_location'] ?? 'main'),
+                        $purchaseItem,
+                        $userId,
+                        "Purchase #{$purchase->reference_no} received"
+                    );
+                } elseif ($warehouseId) {
                     $this->adjustStock($tenantId, (int) $warehouseId, (int) $item['product_id'], $qty);
                 }
             }
@@ -232,7 +248,7 @@ class ErpLedgerService
     {
         return DB::transaction(function () use ($tenantId, $data): Wastage {
             $qty = (float) $data['quantity'];
-            $warehouseId = $data['warehouse_id'] ?? \App\Models\Warehouse::query()->value('id');
+            $warehouseId = $data['warehouse_id'] ?? Warehouse::query()->value('id');
             if ($warehouseId) {
                 $this->adjustStock($tenantId, (int) $warehouseId, (int) $data['product_id'], -$qty);
             }

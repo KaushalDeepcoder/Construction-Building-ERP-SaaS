@@ -58,7 +58,7 @@
     </div>
     <div>
         <label class="mb-1 block text-sm font-medium">Invoice No <span class="text-error-500">*</span></label>
-        <input type="text" name="reference_no" value="{{ old('reference_no', $purchase->reference_no ?? ('PO-' . strtoupper(\Illuminate\Support\Str::random(6)))) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+        <input type="text" name="reference_no" value="{{ old('reference_no', $purchase->reference_no ?? $nextPurchaseNumber ?? ('PUR-' . now()->format('Ymd') . '-0001')) }}" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
     </div>
     <div>
         <label class="mb-1 block text-sm font-medium">Purchase Date <span class="text-error-500">*</span></label>
@@ -70,12 +70,12 @@
             @forelse ($enabledCurrencies as $cc)
                 @php $code = strtoupper((string) $cc->currency?->code); @endphp
                 @if ($code)
-                    <option value="{{ $code }}" data-rate="{{ (float) ($cc->exchange_rate ?: 1.0) }}" @selected($selectedCurrency === $code)>
+                    <option value="{{ $code }}" data-rate="{{ (float) ($cc->exchange_rate ?: 1.0) }}" data-symbol="{{ $cc->currency?->symbol ?? $code }}" @selected($selectedCurrency === $code)>
                         {{ $code }} ({{ $cc->currency?->symbol ?? $code }})
                     </option>
                 @endif
             @empty
-                <option value="{{ $defaultCurrencyCode }}" data-rate="1">{{ $defaultCurrencyCode }}</option>
+                <option value="{{ $defaultCurrencyCode }}" data-rate="1" data-symbol="{{ $defaultCurrencyCode }}">{{ $defaultCurrencyCode }}</option>
             @endforelse
         </select>
     </div>
@@ -100,12 +100,12 @@
             <thead class="border-b border-gray-200 bg-gray-50 text-xs uppercase text-gray-500 dark:border-gray-800 dark:bg-white/[0.02]">
                 <tr>
                     <th class="px-3 py-2 w-16">Image</th>
-                    <th class="px-3 py-2">Product *</th>
-                    <th class="px-3 py-2">Category</th>
-                    <th class="px-3 py-2">Unit</th>
+                    <th class="px-3 py-2 min-w-[280px]">Product *</th>
+                    <th class="px-3 py-2 min-w-[120px]">Category</th>
+                    <th class="px-3 py-2 min-w-[80px]">Unit</th>
                     <th class="px-3 py-2 w-28">Qty *</th>
-                    <th class="px-3 py-2 w-32">Cost *</th>
-                    <th class="px-3 py-2 w-32 text-right">Total</th>
+                    <th class="px-3 py-2 w-32">Cost (<span class="purchase-curr-symbol">{{ $selectedCurrency }}</span>) *</th>
+                    <th class="px-3 py-2 w-32 text-right">Total (<span class="purchase-curr-symbol">{{ $selectedCurrency }}</span>)</th>
                     <th class="px-3 py-2 w-20 text-right">Action</th>
                 </tr>
             </thead>
@@ -162,86 +162,136 @@
     </div>
 </div>
 
-<div class="grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-gray-100 pt-4 dark:border-gray-800">
-    <div>
-        <label class="mb-1 block text-sm font-medium">Other Charges</label>
-        <input type="number" step="0.01" min="0" name="other_charges" id="purchase-other-charges" value="{{ old('other_charges', $purchase->other_charges ?? 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+@php
+    $payStatus = old('payment_status', 'unpaid');
+    $payMethod = old('payment_method', 'bank_transfer');
+@endphp
+
+<div class="grid grid-cols-1 gap-5 border-t border-gray-100 pt-5 lg:grid-cols-12 dark:border-gray-800">
+    {{-- Left Card: Other Charges & Supplier Payment --}}
+    <div class="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-xs lg:col-span-7 dark:border-gray-800 dark:bg-white/[0.02]">
+        <div class="space-y-3">
+            <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Other charges</h3>
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div class="sm:col-span-4">
+                    <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Amount (<span class="purchase-curr-label">{{ $selectedCurrency }}</span>)</label>
+                    <input type="number" step="0.01" min="0" name="other_charges" id="purchase-other-charges" value="{{ old('other_charges', $purchase->other_charges ?? 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                </div>
+                <div class="sm:col-span-5">
+                    <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Note</label>
+                    <input type="text" name="other_charges_note" value="{{ old('other_charges_note', $purchase->other_charges_note ?? '') }}" placeholder="Transport, packing, etc." class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                </div>
+                <div class="sm:col-span-3">
+                    <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">VAT %</label>
+                    <input type="number" step="0.01" min="0" max="100" name="vat_percent" id="purchase-vat" value="{{ old('vat_percent', $purchase->vat_percent ?? $defaultVatPercent ?? 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                </div>
+            </div>
+        </div>
+
+        @if (! $purchase)
+            <div class="space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
+                <h3 class="text-sm font-semibold text-gray-900 dark:text-white">Supplier payment</h3>
+                <div class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900">
+                    @foreach (['unpaid' => 'Unpaid', 'partial' => 'Partial', 'paid' => 'Paid'] as $val => $lbl)
+                        <label class="cursor-pointer rounded-md px-3.5 py-1.5 text-xs font-medium transition payment-status-pill {{ $payStatus === $val ? 'bg-brand-500 text-white' : 'text-gray-600 dark:text-gray-300' }}">
+                            <input type="radio" name="payment_status" value="{{ $val }}" class="hidden payment-status-radio" @checked($payStatus === $val) />
+                            {{ $lbl }}
+                        </label>
+                    @endforeach
+                </div>
+
+                <p id="payment-unpaid-note" class="text-xs text-gray-500 {{ $payStatus === 'unpaid' ? '' : 'hidden' }}">
+                    No supplier payment will be created with this purchase.
+                </p>
+
+                <div id="payment-fields-wrap" class="grid grid-cols-1 gap-3 sm:grid-cols-2 {{ $payStatus === 'unpaid' ? 'hidden' : '' }}">
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Pay now (<span class="purchase-curr-label">{{ $selectedCurrency }}</span>) <span class="text-error-500">*</span></label>
+                        <input type="number" step="0.01" min="0" name="payment_amount" id="payment-amount" value="{{ old('payment_amount', '') }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Method <span class="text-error-500">*</span></label>
+                        <select name="payment_method" id="payment-method" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                            <option value="bank_transfer" @selected($payMethod === 'bank_transfer')>Bank Transfer</option>
+                            <option value="cash" @selected($payMethod === 'cash')>Cash</option>
+                            <option value="cheque" @selected($payMethod === 'cheque')>Cheque</option>
+                            <option value="upi" @selected($payMethod === 'upi')>UPI / Mobile</option>
+                        </select>
+                    </div>
+                    <div id="payment-bank-wrap">
+                        <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Account <span class="text-error-500">*</span></label>
+                        <select name="bank_account_id" id="payment-bank-account" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+                            <option value="">Select account</option>
+                            @foreach ($bankAccounts ?? [] as $ba)
+                                <option value="{{ $ba->id }}" @selected((string) old('bank_account_id', (isset($bankAccounts) && $bankAccounts->count() === 1) ? $bankAccounts->first()->id : '') === (string) $ba->id)>
+                                    {{ $ba->bank_name }} ({{ $ba->account_number }})
+                                </option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">Reference</label>
+                        <input type="text" name="payment_reference" value="{{ old('payment_reference', '') }}" placeholder="Cheque / UTR no." class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+                    </div>
+                </div>
+            </div>
+        @endif
     </div>
-    <div>
-        <label class="mb-1 block text-sm font-medium">Other Charges Note</label>
-        <input type="text" name="other_charges_note" value="{{ old('other_charges_note', $purchase->other_charges_note ?? '') }}" placeholder="Freight, handling, etc." class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-    </div>
-    <div>
-        <label class="mb-1 block text-sm font-medium">VAT %</label>
-        <input type="number" step="0.01" min="0" max="100" name="vat_percent" id="purchase-vat" value="{{ old('vat_percent', $purchase->vat_percent ?? $defaultVatPercent ?? 0) }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
+
+    {{-- Right Card: Price Summary --}}
+    <div class="flex flex-col justify-between rounded-2xl border border-gray-200 bg-white p-5 shadow-xs lg:col-span-5 dark:border-gray-800 dark:bg-white/[0.02]">
+        <div class="space-y-3">
+            <div class="flex items-center justify-between">
+                <h3 class="text-base font-semibold text-gray-900 dark:text-white">Price Summary</h3>
+                @if (! $purchase)
+                    <span id="price-summary-badge" class="inline-flex rounded-md px-2.5 py-0.5 text-xs font-semibold bg-error-50 text-error-600">Unpaid</span>
+                @endif
+            </div>
+
+            <div class="space-y-2.5 text-sm">
+                <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                    <span>Subtotal</span>
+                    <span class="font-medium text-gray-900 dark:text-white" id="purchase-subtotal">0.00</span>
+                </div>
+                <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                    <span>Other charges</span>
+                    <span class="font-medium text-gray-900 dark:text-white" id="purchase-other-total">0.00</span>
+                </div>
+                <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                    <span>VAT (<span id="purchase-vat-pct">0</span>%)</span>
+                    <span class="font-medium text-gray-900 dark:text-white" id="purchase-tax-total">0.00</span>
+                </div>
+
+                <div class="flex items-center justify-between border-t border-gray-200 pt-3 text-base font-semibold dark:border-gray-800">
+                    <span class="text-gray-900 dark:text-white">Grand Total (<span class="purchase-curr-label">{{ $selectedCurrency }}</span>)</span>
+                    <span class="text-brand-600" id="purchase-grand-total">0.00</span>
+                </div>
+
+                @if (! $purchase)
+                    <div id="price-summary-payment-rows" class="space-y-2 pt-1 hidden">
+                        <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                            <span>Paying now (<span class="purchase-curr-label">{{ $selectedCurrency }}</span>)</span>
+                            <span class="font-medium text-gray-900 dark:text-white" id="pay-summary-now">0.00</span>
+                        </div>
+                        <div class="flex items-center justify-between text-gray-500 dark:text-gray-400">
+                            <span>Remaining Outstanding (<span class="purchase-curr-label">{{ $selectedCurrency }}</span>)</span>
+                            <span class="font-semibold text-error-600" id="pay-summary-outstanding">0.00</span>
+                        </div>
+                    </div>
+                @endif
+
+                <div id="purchase-base-wrap" class="flex items-center justify-between pt-1 text-xs text-gray-500 hidden">
+                    <span>Base Equivalent ({{ $defaultCurrencyCode }})</span>
+                    <strong id="purchase-base-total">0.00</strong>
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 
-@if (! $purchase)
-    @php
-        $payStatus = old('payment_status', 'unpaid');
-        $payMethod = old('payment_method', 'bank_transfer');
-    @endphp
-    <div class="space-y-3 border-t border-gray-100 pt-4 dark:border-gray-800">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <h3 class="text-sm font-semibold">Supplier Payment</h3>
-            <div class="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-1 dark:border-gray-700 dark:bg-gray-900">
-                @foreach (['unpaid' => 'Unpaid', 'partial' => 'Partial', 'paid' => 'Paid'] as $val => $lbl)
-                    <label class="cursor-pointer rounded-md px-3 py-1 text-xs font-medium transition payment-status-pill {{ $payStatus === $val ? 'bg-brand-500 text-white' : 'text-gray-600 dark:text-gray-300' }}">
-                        <input type="radio" name="payment_status" value="{{ $val }}" class="hidden payment-status-radio" @checked($payStatus === $val) />
-                        {{ $lbl }}
-                    </label>
-                @endforeach
-            </div>
-        </div>
-
-        <p id="payment-unpaid-note" class="text-xs text-gray-500 {{ $payStatus === 'unpaid' ? '' : 'hidden' }}">
-            No supplier payment will be created with this purchase.
-        </p>
-
-        <div id="payment-fields-wrap" class="grid grid-cols-1 gap-4 sm:grid-cols-4 {{ $payStatus === 'unpaid' ? 'hidden' : '' }}">
-            <div>
-                <label class="mb-1 block text-sm font-medium">Pay Now ({{ $defaultCurrencyCode }}) <span class="text-error-500">*</span></label>
-                <input type="number" step="0.01" min="0" name="payment_amount" id="payment-amount" value="{{ old('payment_amount', '') }}" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-            </div>
-            <div>
-                <label class="mb-1 block text-sm font-medium">Method <span class="text-error-500">*</span></label>
-                <select name="payment_method" id="payment-method" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                    <option value="bank_transfer" @selected($payMethod === 'bank_transfer')>Bank Transfer</option>
-                    <option value="cash" @selected($payMethod === 'cash')>Cash</option>
-                    <option value="cheque" @selected($payMethod === 'cheque')>Cheque</option>
-                    <option value="upi" @selected($payMethod === 'upi')>UPI / Mobile</option>
-                </select>
-            </div>
-            <div id="payment-bank-wrap">
-                <label class="mb-1 block text-sm font-medium">Bank Account <span class="text-error-500">*</span></label>
-                <select name="bank_account_id" id="payment-bank-account" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
-                    <option value="">Select Account</option>
-                    @foreach ($bankAccounts ?? [] as $ba)
-                        <option value="{{ $ba->id }}" @selected((string) old('bank_account_id', (isset($bankAccounts) && $bankAccounts->count() === 1) ? $bankAccounts->first()->id : '') === (string) $ba->id)>
-                            {{ $ba->bank_name }} ({{ $ba->account_number }})
-                        </option>
-                    @endforeach
-                </select>
-            </div>
-            <div>
-                <label class="mb-1 block text-sm font-medium">Payment Reference</label>
-                <input type="text" name="payment_reference" value="{{ old('payment_reference', '') }}" placeholder="Cheque / UTR / Ref #" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700" />
-            </div>
-        </div>
-    </div>
-@endif
-
-<div class="flex flex-col gap-3 rounded-xl bg-gray-50 p-4 sm:flex-row sm:items-center sm:justify-between dark:bg-white/[0.03]">
-    <div class="space-y-1 text-sm">
-        <div>Subtotal: <strong id="purchase-subtotal">0.00</strong> <span class="purchase-curr-label">{{ $selectedCurrency }}</span></div>
-        <div>Grand Total: <strong id="purchase-grand-total" class="text-base text-brand-600">0.00</strong> <span class="purchase-curr-label">{{ $selectedCurrency }}</span></div>
-        <div id="purchase-base-wrap" class="text-xs text-gray-500 hidden">Base Equivalent: <strong id="purchase-base-total">0.00</strong> {{ $defaultCurrencyCode }}</div>
-    </div>
-    <div class="flex items-center gap-3">
-        <a href="{{ route('company.purchases.index') }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300">Cancel</a>
-        <button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">{{ $submitLabel ?? 'Record Purchase' }}</button>
-    </div>
+<div class="flex items-center justify-end gap-3 pt-1">
+    <a href="{{ route('company.purchases.index') }}" class="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300">Cancel</a>
+    <button type="submit" class="rounded-lg bg-brand-500 px-5 py-2.5 text-sm font-medium text-white hover:bg-brand-600">{{ $submitLabel ?? '+ Add Purchase' }}</button>
 </div>
 
 <script>
@@ -256,23 +306,35 @@ document.addEventListener('DOMContentLoaded', function () {
     let nextIndex = body.querySelectorAll('.purchase-item-row').length;
 
     function recalc() {
+        const currOpt = currSelect.options[currSelect.selectedIndex];
+        const curr = currSelect.value || defaultCurrency;
+        const symbol = currOpt?.dataset?.symbol || curr;
+
         let subtotal = 0;
         body.querySelectorAll('.purchase-item-row').forEach(row => {
             const qty = parseFloat(row.querySelector('.item-qty')?.value || 0);
             const price = parseFloat(row.querySelector('.item-price')?.value || 0);
             const line = qty * price;
             subtotal += line;
-            row.querySelector('.item-line-total').textContent = line.toFixed(2);
+            row.querySelector('.item-line-total').textContent = `${symbol} ${line.toFixed(2)}`;
         });
         const other = parseFloat(otherInput?.value || 0);
         const vat = parseFloat(vatInput?.value || 0);
-        const total = subtotal + other + ((subtotal + other) * (vat / 100));
-        const curr = currSelect.value || defaultCurrency;
+        const taxAmount = subtotal * (vat / 100);
+        const total = subtotal + other + taxAmount;
         const rate = curr === defaultCurrency ? 1 : parseFloat(rateInput.value || 1);
 
-        document.getElementById('purchase-subtotal').textContent = subtotal.toFixed(2);
-        document.getElementById('purchase-grand-total').textContent = total.toFixed(2);
+        function fmtMoney(n) {
+            return Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
+        document.getElementById('purchase-subtotal').textContent = fmtMoney(subtotal);
+        document.getElementById('purchase-other-total').textContent = fmtMoney(other);
+        document.getElementById('purchase-vat-pct').textContent = Number(vat.toFixed(2));
+        document.getElementById('purchase-tax-total').textContent = fmtMoney(taxAmount);
+        document.getElementById('purchase-grand-total').textContent = fmtMoney(total);
         document.querySelectorAll('.purchase-curr-label').forEach(el => el.textContent = curr);
+        document.querySelectorAll('.purchase-curr-symbol').forEach(el => el.textContent = symbol);
 
         const baseWrap = document.getElementById('purchase-base-wrap');
         const rateWrap = document.getElementById('purchase-rate-wrap');
@@ -280,17 +342,40 @@ document.addEventListener('DOMContentLoaded', function () {
         if (curr !== defaultCurrency) {
             if (rateWrap) rateWrap.classList.remove('hidden');
             baseWrap.classList.remove('hidden');
-            document.getElementById('purchase-base-total').textContent = defaultTotal.toFixed(2);
+            document.getElementById('purchase-base-total').textContent = fmtMoney(defaultTotal);
         } else {
             if (rateWrap) rateWrap.classList.add('hidden');
             baseWrap.classList.add('hidden');
         }
 
-        const checkedStatus = document.querySelector('.payment-status-radio:checked')?.value;
+        const checkedStatus = document.querySelector('.payment-status-radio:checked')?.value || 'unpaid';
         const payAmountInput = document.getElementById('payment-amount');
         if (checkedStatus === 'paid' && payAmountInput) {
-            payAmountInput.value = defaultTotal.toFixed(2);
+            payAmountInput.value = total.toFixed(2);
         }
+        const payingNow = checkedStatus === 'paid'
+            ? total
+            : (checkedStatus === 'partial' ? Math.min(total, Math.max(0, parseFloat(payAmountInput?.value || 0))) : 0);
+        const outstanding = Math.max(0, total - payingNow);
+
+        const payRows = document.getElementById('price-summary-payment-rows');
+        if (payRows) {
+            payRows.classList.toggle('hidden', checkedStatus === 'unpaid');
+        }
+        const badge = document.getElementById('price-summary-badge');
+        if (badge) {
+            badge.textContent = checkedStatus.charAt(0).toUpperCase() + checkedStatus.slice(1);
+            badge.className = 'inline-flex rounded-md px-2.5 py-0.5 text-xs font-semibold ' + (
+                checkedStatus === 'paid'
+                    ? 'bg-success-50 text-success-700'
+                    : (checkedStatus === 'partial' ? 'bg-warning-50 text-warning-700' : 'bg-error-50 text-error-600')
+            );
+        }
+
+        const payNowEl = document.getElementById('pay-summary-now');
+        const outEl = document.getElementById('pay-summary-outstanding');
+        if (payNowEl) payNowEl.textContent = fmtMoney(payingNow);
+        if (outEl) outEl.textContent = fmtMoney(outstanding);
     }
 
     function syncPaymentUi() {
@@ -317,6 +402,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (status === 'unpaid') {
             unpaidNote.classList.remove('hidden');
             fieldsWrap.classList.add('hidden');
+            recalc();
         } else {
             unpaidNote.classList.add('hidden');
             fieldsWrap.classList.remove('hidden');
@@ -334,6 +420,7 @@ document.addEventListener('DOMContentLoaded', function () {
         radio.addEventListener('change', syncPaymentUi);
     });
     document.getElementById('payment-method')?.addEventListener('change', syncPaymentUi);
+    document.getElementById('payment-amount')?.addEventListener('input', recalc);
 
     function autoSelectSingleOptions(scope) {
         scope.querySelectorAll('select[required]').forEach(sel => {

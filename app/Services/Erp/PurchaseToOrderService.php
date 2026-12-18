@@ -43,10 +43,16 @@ class PurchaseToOrderService
                     return $existingOrder;
                 }
 
-                return $this->updateOrderFromPurchase($locked, $existingOrder);
+                $order = $this->updateOrderFromPurchase($locked, $existingOrder);
+            } else {
+                $order = $this->createOrderFromPurchase($locked);
             }
 
-            return $this->createOrderFromPurchase($locked);
+            if ($order instanceof Order) {
+                app(OrderInvoiceService::class)->syncForOrder($order);
+            }
+
+            return $order;
         });
     }
 
@@ -220,6 +226,8 @@ class PurchaseToOrderService
                 'grand_total' => $grandTotal,
                 'currency' => $defaultCurrency,
                 'exchange_rate' => 1.000000,
+                'base_currency_code' => $defaultCurrency,
+                'base_currency_amount' => $grandTotal,
                 'note' => "Auto-generated from Purchase #{$purchase->reference_no}",
                 'created_by' => $purchase->created_by,
             ],

@@ -37,7 +37,7 @@
                     <th class="px-5 py-3">Product Name</th>
                     <th class="px-5 py-3">Category</th>
                     <th class="px-5 py-3">Unit (Stock)</th>
-                    <th class="px-5 py-3">Price</th>
+                    <th class="px-5 py-3">Available Qty</th>
                     <th class="px-5 py-3">Status</th>
                     <th class="px-5 py-3 text-right">Actions</th>
                 </tr>
@@ -67,7 +67,7 @@
                         <td class="px-5 py-3 font-medium">{{ $p->name }}</td>
                         <td class="px-5 py-3">{{ $p->category?->name ?? '-' }}</td>
                         <td class="px-5 py-3">{{ $p->unit?->short_name ?? $p->unit?->name ?? '-' }}</td>
-                        <td class="px-5 py-3 font-medium">{{ \App\Support\Money::format($p->selling_price ?? $p->purchase_price ?? 0) }}</td>
+                        <td class="px-5 py-3 font-medium">{{ rtrim(rtrim(number_format((float) ($p->available_qty ?? 0), 3, '.', ''), '0'), '.') ?: '0' }}</td>
                         <td class="px-5 py-3">
                             <span class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium {{ $p->is_active ? 'bg-success-50 text-success-700' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400' }}">
                                 {{ $p->is_active ? 'Active' : 'Inactive' }}

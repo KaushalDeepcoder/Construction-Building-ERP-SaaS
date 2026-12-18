@@ -24,6 +24,7 @@ class StockMovement extends Model
         'location',
         'reference_type',
         'reference_id',
+        'idempotency_key',
         'name',
         'notes',
         'status',

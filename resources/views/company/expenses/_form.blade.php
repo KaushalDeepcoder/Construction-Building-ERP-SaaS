@@ -70,17 +70,29 @@
         <label class="mb-1 block text-sm font-medium">Method <span class="text-error-500">*</span></label>
         <select name="payment_method" id="expense-method" required class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
             <option value="cash" @selected($selectedMethod === 'cash')>Cash</option>
+            <option value="cash_in_hand" @selected($selectedMethod === 'cash_in_hand')>Cash In-Hand</option>
             <option value="bank_transfer" @selected($selectedMethod === 'bank_transfer')>Bank Transfer</option>
             <option value="cheque" @selected($selectedMethod === 'cheque')>Cheque</option>
             <option value="upi" @selected($selectedMethod === 'upi')>UPI / Mobile</option>
         </select>
     </div>
-    <div id="expense-bank-wrap" class="{{ $selectedMethod === 'cash' ? 'hidden' : '' }}">
+    <div id="expense-bank-wrap" class="{{ in_array($selectedMethod, ['cash', 'cash_in_hand'], true) ? 'hidden' : '' }}">
         <label class="mb-1 block text-sm font-medium">Bank account</label>
         <select name="bank_account_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
             <option value="">Select Account</option>
             @foreach ($bankAccounts as $b)
                 <option value="{{ $b->id }}" @selected((string) old('bank_account_id', $expense->bank_account_id ?? ($bankAccounts->count() === 1 ? $bankAccounts->first()->id : '')) === (string) $b->id)>{{ $b->bank_name }} ({{ $b->account_number }})</option>
+            @endforeach
+        </select>
+    </div>
+    <div id="expense-cash-in-hand-wrap" class="{{ $selectedMethod === 'cash_in_hand' ? '' : 'hidden' }}">
+        <label class="mb-1 block text-sm font-medium">Cash In-Hand Holder <span class="text-error-500">*</span></label>
+        <select name="cash_in_hand_id" class="h-10 w-full rounded-lg border border-gray-300 bg-transparent px-3 text-sm dark:border-gray-700 dark:bg-gray-900">
+            <option value="">Select Cash In-Hand Holder</option>
+            @foreach ($cashInHandHolders ?? [] as $cih)
+                <option value="{{ $cih->id }}" @selected((string) old('cash_in_hand_id') === (string) $cih->id)>
+                    {{ $cih->user?->name ?? 'Employee' }} — {{ $cih->site?->name ?? 'General' }} ({{ \App\Support\Money::format($cih->current_balance, $defaultCurrencyCode) }})
+                </option>
             @endforeach
         </select>
     </div>
@@ -261,8 +273,13 @@ document.addEventListener('DOMContentLoaded', function () {
     function recalcProducts() {
         let total = 0;
         let hasItems = false;
-        itemsBody.querySelectorAll('.expense-item-row').forEach((row, idx) => {
+        const rows = itemsBody.querySelectorAll('.expense-item-row');
+        rows.forEach((row, idx) => {
             row.querySelector('.exp-row-no').textContent = String(idx + 1);
+            const addBtn = row.querySelector('.add-exp-item');
+            const removeBtn = row.querySelector('.remove-exp-item');
+            if (addBtn) addBtn.classList.toggle('hidden', idx !== rows.length - 1);
+            if (removeBtn) removeBtn.classList.toggle('hidden', rows.length <= 1);
             const qty = parseFloat(row.querySelector('.exp-qty')?.value || 0);
             const rate = parseFloat(row.querySelector('.exp-rate')?.value || 0);
             const amt = qty * rate;
@@ -305,7 +322,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 e.target.textContent = 'Enter custom product name';
             }
         } else if (e.target.classList.contains('add-exp-item')) {
-            const clone = itemsBody.querySelector('.expense-item-row').cloneNode(true);
+            const sourceRow = e.target.closest('.expense-item-row') || itemsBody.querySelector('.expense-item-row');
+            const clone = sourceRow.cloneNode(true);
             clone.querySelectorAll('input, select').forEach(el => {
                 if (el.name) el.name = el.name.replace(/items\[\d+\]/, `items[${nextItemIndex}]`);
                 if (el.tagName === 'SELECT') el.selectedIndex = 0;
@@ -358,7 +376,15 @@ document.addEventListener('DOMContentLoaded', function () {
     });
     amountInput.addEventListener('input', updateCurrencyUi);
     rateInput.addEventListener('input', updateCurrencyUi);
-    methodSelect.addEventListener('change', () => bankWrap.classList.toggle('hidden', methodSelect.value === 'cash'));
+    const cashInHandWrap = document.getElementById('expense-cash-in-hand-wrap');
+    function syncMethodUi() {
+        const isCash = methodSelect.value === 'cash';
+        const isCashInHand = methodSelect.value === 'cash_in_hand';
+        bankWrap.classList.toggle('hidden', isCash || isCashInHand);
+        if (cashInHandWrap) cashInHandWrap.classList.toggle('hidden', !isCashInHand);
+    }
+    methodSelect.addEventListener('change', syncMethodUi);
+    syncMethodUi();
 
     recalcProducts();
 });

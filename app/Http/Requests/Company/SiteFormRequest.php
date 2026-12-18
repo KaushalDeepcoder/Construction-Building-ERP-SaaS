@@ -44,8 +44,6 @@ abstract class SiteFormRequest extends FormRequest
                 'max:50',
                 Rule::unique('sites', 'code')
                     ->where('tenant_id', $tenantId)
-                    ->when($companyId !== null, fn ($q) => $q->where('company_id', $companyId))
-                    ->whereNull('deleted_at')
                     ->ignore($ignoreId),
             ],
             'name' => [

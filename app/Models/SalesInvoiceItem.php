@@ -16,11 +16,13 @@ class SalesInvoiceItem extends Model
         'company_id',
         'sales_invoice_id',
         'product_id',
+        'sort_order',
         'description',
         'unit',
         'quantity',
         'unit_price',
         'discount',
+        'line_subtotal',
         'vat_percent',
         'vat_amount',
         'line_total',
@@ -29,9 +31,11 @@ class SalesInvoiceItem extends Model
     protected function casts(): array
     {
         return [
+            'sort_order' => 'integer',
             'quantity' => 'decimal:3',
             'unit_price' => 'decimal:2',
             'discount' => 'decimal:2',
+            'line_subtotal' => 'decimal:2',
             'vat_percent' => 'decimal:2',
             'vat_amount' => 'decimal:2',
             'line_total' => 'decimal:2',

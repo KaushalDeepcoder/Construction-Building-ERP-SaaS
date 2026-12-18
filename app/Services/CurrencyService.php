@@ -94,9 +94,12 @@ class CurrencyService
             ->all();
     }
 
-    public function enableCurrency(Company $company, int $currencyId, float $exchangeRate = 1.0, bool $makeDefault = false): CompanyCurrency
+    public function enableCurrency(Company $company, int $currencyId, ?float $exchangeRate = null, bool $makeDefault = false): CompanyCurrency
     {
         $currency = Currency::query()->where('is_active', true)->findOrFail($currencyId);
+        if ($exchangeRate !== null && (! is_finite($exchangeRate) || $exchangeRate <= 0)) {
+            throw ValidationException::withMessages(['exchange_rate' => 'Exchange rate must be greater than zero.']);
+        }
 
         return DB::transaction(function () use ($company, $currency, $exchangeRate, $makeDefault): CompanyCurrency {
             $hasDefault = CompanyCurrency::withoutCompanyScope()
@@ -105,14 +108,46 @@ class CurrencyService
                 ->where('is_active', true)
                 ->exists();
 
+            $currentDefaultCurrencyId = CompanyCurrency::withoutCompanyScope()
+                ->where('company_id', $company->id)
+                ->where('is_default', true)
+                ->where('is_active', true)
+                ->value('currency_id');
+            if ($makeDefault && $hasDefault && (int) $currentDefaultCurrencyId !== (int) $currency->id && $exchangeRate === null) {
+                throw ValidationException::withMessages(['exchange_rate' => 'Enter the selected currency rate against the current company base currency before changing the default.']);
+            }
+
             $isDefault = $makeDefault || ! $hasDefault;
-            $rate = $isDefault ? 1.0 : max(0.000001, $exchangeRate);
+            $exchangeRate ??= 1.0;
+            $rate = $isDefault ? 1.0 : $exchangeRate;
 
             if ($isDefault) {
-                CompanyCurrency::withoutCompanyScope()
+                $activeCurrencies = CompanyCurrency::withoutCompanyScope()
                     ->where('company_id', $company->id)
-                    ->where('is_default', true)
-                    ->update(['is_default' => false]);
+                    ->where('is_active', true)
+                    ->lockForUpdate()
+                    ->get();
+
+                $currentDefault = $activeCurrencies->firstWhere('is_default', true);
+                $isChangingBase = $hasDefault && $makeDefault
+                    && $currentDefault
+                    && (int) $currentDefault->currency_id !== (int) $currency->id;
+                if ($isChangingBase) {
+                    foreach ($activeCurrencies as $activeCurrency) {
+                        if ((int) $activeCurrency->currency_id === $currency->id) {
+                            continue;
+                        }
+                        $activeCurrency->update([
+                            'is_default' => false,
+                            'exchange_rate' => round((float) $activeCurrency->exchange_rate / $exchangeRate, 6),
+                        ]);
+                    }
+                } else {
+                    CompanyCurrency::withoutCompanyScope()
+                        ->where('company_id', $company->id)
+                        ->where('is_default', true)
+                        ->update(['is_default' => false]);
+                }
             }
 
             $record = CompanyCurrency::withoutCompanyScope()->updateOrCreate(
@@ -152,15 +187,32 @@ class CurrencyService
         }
 
         return DB::transaction(function () use ($company, $record): CompanyCurrency {
-            CompanyCurrency::withoutCompanyScope()
+            $activeCurrencies = CompanyCurrency::withoutCompanyScope()
                 ->where('company_id', $company->id)
-                ->where('is_default', true)
-                ->update(['is_default' => false]);
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->get();
 
-            $record->update([
-                'is_default' => true,
-                'exchange_rate' => 1.000000,
-            ]);
+            $target = $activeCurrencies->firstWhere('id', $record->id);
+            if (! $target) {
+                throw ValidationException::withMessages(['default_currency_id' => 'Default currency must remain enabled for this company.']);
+            }
+
+            $newBaseRate = (float) $target->exchange_rate;
+            if ($newBaseRate <= 0) {
+                throw ValidationException::withMessages(['default_currency_id' => 'The selected currency has an invalid exchange rate.']);
+            }
+
+            foreach ($activeCurrencies as $currency) {
+                $isTarget = (int) $currency->id === (int) $target->id;
+                $rebasedRate = $isTarget
+                    ? 1.0
+                    : round((float) $currency->exchange_rate / $newBaseRate, 6);
+                $currency->update([
+                    'is_default' => $isTarget,
+                    'exchange_rate' => $rebasedRate,
+                ]);
+            }
 
             $company->update(['default_currency_code' => $record->currency->code]);
 
@@ -170,6 +222,10 @@ class CurrencyService
 
     public function updateExchangeRate(Company $company, int $currencyId, float $exchangeRate): CompanyCurrency
     {
+        if (! is_finite($exchangeRate) || $exchangeRate <= 0) {
+            throw ValidationException::withMessages(['exchange_rate' => 'Exchange rate must be greater than zero.']);
+        }
+
         $record = CompanyCurrency::withoutCompanyScope()
             ->where('company_id', $company->id)
             ->where('currency_id', $currencyId)
@@ -228,22 +284,40 @@ class CurrencyService
 
     public function rateFor(Company $company, ?string $currencyCode): float
     {
-        $code = strtoupper(trim((string) $currencyCode));
-        if ($code === '') {
-            return 1.0;
-        }
+        return $this->transactionRateFor($company, (string) $currencyCode);
+    }
 
+    /** Rate direction: base currency units for one transaction currency unit. */
+    public function transactionRateFor(Company $company, string $currencyCode, ?float $override = null): float
+    {
+        $code = strtoupper(trim($currencyCode));
+        if ($code === '') {
+            throw ValidationException::withMessages(['currency' => 'A transaction currency is required.']);
+        }
         $record = CompanyCurrency::withoutCompanyScope()
             ->where('company_id', $company->id)
             ->where('is_active', true)
-            ->whereHas('currency', fn ($q) => $q->where('code', $code))
+            ->whereHas('currency', fn ($q) => $q->where('code', $code)->where('is_active', true))
             ->first();
 
         if (! $record) {
+            throw ValidationException::withMessages(['currency' => "Currency {$code} is not enabled for this company."]);
+        }
+
+        if ($record->is_default) {
+            if ($override !== null && abs($override - 1.0) > 0.000001) {
+                throw ValidationException::withMessages(['exchange_rate' => 'The default currency exchange rate must be 1.']);
+            }
+
             return 1.0;
         }
 
-        return $record->is_default ? 1.0 : (float) $record->exchange_rate;
+        $rate = $override ?? (float) $record->exchange_rate;
+        if (! is_finite($rate) || $rate <= 0) {
+            throw ValidationException::withMessages(['exchange_rate' => "A positive exchange rate is required for {$code}."]);
+        }
+
+        return round($rate, 6);
     }
 
     public function format(float|int|string|null $amount, ?string $currencyCode = null, ?Company $company = null): string

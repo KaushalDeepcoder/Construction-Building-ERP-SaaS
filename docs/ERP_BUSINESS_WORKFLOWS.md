@@ -132,3 +132,19 @@ Source inspected: `/var/www/html/Construction-Building-ERP` (read-only).
 5. **Unbounded `allow_both_companies`:** Grants visibility across *every* company on the platform rather than only companies within a specific `tenant_id`.
 6. **Silent `defaultId()` Fallback:** Unbound `CompanyContext` (jobs, console, webhooks) silently falls back to the default company instead of failing closed.
 7. **Unscoped Child Line Tables:** `journal_lines`, `opening_balance_lines`, `bank_statement_lines`, `finance_payment_items`, `finance_payment_notes` lack `company_id`; combined with `journal_entries` missing from `config/company.php`, `TrialBalanceService::asOf()` aggregates all companies together.
+
+---
+
+## SaaS implementation gap review (2026-12-16)
+
+The legacy workflows above remain the reference evidence. In the SaaS, purchase, order, wastage, and return services exist, but stock posting still uses warehouse identity as a primary key. The simple warehouse transfer path adjusts both warehouses directly. It does not yet establish the staged site transfer workflow described in the SaaS request. Keep the detailed legacy lifecycle above intact and verify each transition from source handlers before porting. See [full audit](FULL_ERP_AUDIT.md) and [SaaS comparison](ERP_MODULE_COMPARISON.md).
+
+## SaaS site stock implementation (2026-12-16)
+
+- Added separate `site_stock_balances` and site transfer/item tables. Existing warehouse balances, transfer records and foreign keys remain unchanged for historical continuity.
+- Site transfer states are `pending_approval → approved → in_transit → received`; pending transfers may be rejected. Dispatch deducts the source site, receipt credits the destination, and both stages create immutable site-linked stock movements in the same transaction as the state change.
+- Each transfer item is one product/location/quantity line. Partial receipt is not implemented because legacy site transfer behavior has not yet been fully verified.
+- Purchase receiving, order approval/rejection, wastage and returns use the site ledger when the owning transaction has `site_id`; warehouse-only transactions retain the legacy ledger path.
+- Site stock rows are company/site/product/location keyed, updates lock the balance row, negative balances are rejected, and stock movements use a unique idempotency key.
+- The current screen supports multi-item transfer creation, approval actions and current site balance visibility. A site stock report is available under ERP Reports.
+- Database-backed execution remains to be verified where a MySQL test database is available. This workspace has no reachable MySQL service and its PHP runtime has no SQLite PDO driver; PHP lint, Laravel route discovery, Blade compilation and Vite build succeeded.

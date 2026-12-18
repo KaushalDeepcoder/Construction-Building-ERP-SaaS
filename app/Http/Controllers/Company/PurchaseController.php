@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Company;
 
 use App\Http\Controllers\Controller;
 use App\Models\BankAccount;
+use App\Models\CompanyCurrency;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\PurchaseItem;
@@ -13,8 +14,10 @@ use App\Models\Warehouse;
 use App\Services\CompanyContext;
 use App\Services\CurrencyService;
 use App\Services\Erp\PurchaseToOrderService;
+use App\Services\Erp\SiteStockService;
 use App\Services\ErpLedgerService;
 use App\Services\TenantContext;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,6 +76,7 @@ class PurchaseController extends Controller
         $bankAccounts = BankAccount::query()->orderBy('bank_name')->get();
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $defaultVatPercent = (float) ($companyContext->getCompany()?->vat_percent ?? 0);
+        $nextPurchaseNumber = $this->generatePurchaseNumber($companyContext->getCompany()?->tenant_id);
 
         return view('company.purchases.create', compact(
             'suppliers',
@@ -81,7 +85,8 @@ class PurchaseController extends Controller
             'bankAccounts',
             'enabledCurrencies',
             'defaultCurrencyCode',
-            'defaultVatPercent'
+            'defaultVatPercent',
+            'nextPurchaseNumber'
         ));
     }
 
@@ -94,6 +99,7 @@ class PurchaseController extends Controller
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
         $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
         if (empty($allowedCodes)) {
@@ -128,13 +134,12 @@ class PurchaseController extends Controller
         ]);
 
         $currency = strtoupper(trim((string) ($validated['currency'] ?? $defaultCurrencyCode))) ?: $defaultCurrencyCode;
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
 
         $validated['company_id'] = $company?->id;
+        $validated['base_currency_code'] = $company->default_currency_code;
         $validated['currency'] = $currency;
-        $validated['exchange_rate'] = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $validated['exchange_rate'] = $exchangeRate;
 
         $paymentStatus = (string) ($validated['payment_status'] ?? 'unpaid');
         $paymentMethod = (string) ($validated['payment_method'] ?? 'bank_transfer');
@@ -150,9 +155,10 @@ class PurchaseController extends Controller
         }
 
         $defaultTotal = $purchase->toDefaultAmount((float) $purchase->total_amount);
+        $payNowInPurchaseCurrency = round((float) ($validated['payment_amount'] ?? 0), 2);
         $payNow = match ($paymentStatus) {
             'paid' => $defaultTotal,
-            'partial' => min($defaultTotal, round((float) ($validated['payment_amount'] ?? 0), 2)),
+            'partial' => min($defaultTotal, $purchase->toDefaultAmount($payNowInPurchaseCurrency)),
             default => 0.0,
         };
 
@@ -214,6 +220,8 @@ class PurchaseController extends Controller
         PurchaseToOrderService $purchaseToOrder
     ): RedirectResponse {
         $tenantId = $context->getTenantId();
+        $company = $companyContext->getCompany();
+        abort_unless($company, 403);
         [$enabledCurrencies, $defaultCurrencyCode] = $this->currencyContext($companyContext, $currencyService);
         $allowedCodes = $enabledCurrencies->map(fn ($cc) => $cc->currency?->code)->filter()->values()->all();
         if (empty($allowedCodes)) {
@@ -239,18 +247,23 @@ class PurchaseController extends Controller
         ]);
 
         $currency = strtoupper(trim((string) $validated['currency']));
-        $exchangeRate = $currency === $defaultCurrencyCode
-            ? 1.0
-            : (float) ($validated['exchange_rate'] ?? $this->rateForCode($enabledCurrencies, $currency));
-        $exchangeRate = $exchangeRate > 0 ? $exchangeRate : 1.0;
+        $exchangeRate = $currencyService->transactionRateFor($company, $currency, isset($validated['exchange_rate']) ? (float) $validated['exchange_rate'] : null);
 
-        DB::transaction(function () use ($purchase, $validated, $currency, $exchangeRate, $tenantId, $ledger, $purchaseToOrder): void {
-            $purchase->load('items');
+        $userId = (int) $request->user()->id;
+        DB::transaction(function () use ($purchase, $validated, $currency, $exchangeRate, $tenantId, $ledger, $purchaseToOrder, $company, $userId): void {
+            $purchase->load('items.product');
+            $oldSiteId = (int) $purchase->site_id;
             $oldWarehouseId = (int) $purchase->warehouse_id;
             $oldSupplierId = (int) $purchase->supplier_id;
             $oldDefaultTotal = $purchase->toDefaultAmount((float) $purchase->total_amount);
 
-            if ($oldWarehouseId > 0) {
+            if ($oldSiteId > 0) {
+                $siteStock = app(SiteStockService::class);
+                foreach ($purchase->items as $oldItem) {
+                    $qtyStock = $oldItem->product ? $oldItem->product->purchaseQtyToStock((float) $oldItem->quantity) : (float) $oldItem->quantity;
+                    $siteStock->change($oldSiteId, (int) $oldItem->product_id, $qtyStock, 'out', 'main', $oldItem, $userId, "Purchase #{$purchase->reference_no} updated");
+                }
+            } elseif ($oldWarehouseId > 0) {
                 foreach ($purchase->items as $oldItem) {
                     $ledger->adjustStock($tenantId, $oldWarehouseId, (int) $oldItem->product_id, -(float) $oldItem->quantity);
                 }
@@ -264,7 +277,7 @@ class PurchaseController extends Controller
             $subtotal = round($subtotal, 2);
             $otherCharges = round((float) ($validated['other_charges'] ?? 0), 2);
             $vatPercent = round((float) ($validated['vat_percent'] ?? 0), 2);
-            $tax = round(($subtotal + $otherCharges) * ($vatPercent / 100), 2);
+            $tax = round($subtotal * ($vatPercent / 100), 2);
             $total = round($subtotal + $otherCharges + $tax, 2);
             $newWarehouseId = $validated['warehouse_id'] ?? $purchase->warehouse_id ?? Warehouse::query()->value('id');
 
@@ -282,21 +295,28 @@ class PurchaseController extends Controller
                 'total_amount' => $total,
                 'currency' => $currency,
                 'exchange_rate' => $exchangeRate,
+                'base_currency_code' => $company->default_currency_code,
+                'base_currency_amount' => round($total * $exchangeRate, 2),
                 'notes' => $validated['notes'] ?? null,
             ]);
 
             $purchase->items()->delete();
+            $siteStock = app(SiteStockService::class);
+            $newSiteId = (int) ($validated['site_id'] ?? 0);
             foreach ($validated['items'] as $item) {
                 $qty = (float) $item['quantity'];
                 $price = (float) $item['unit_price'];
-                PurchaseItem::create([
+                $purchaseItem = PurchaseItem::create([
                     'purchase_id' => $purchase->id,
                     'product_id' => $item['product_id'],
                     'quantity' => $qty,
                     'unit_price' => $price,
                     'line_total' => round($qty * $price, 2),
                 ]);
-                if ($newWarehouseId) {
+                if ($newSiteId > 0) {
+                    $prod = Product::query()->findOrFail($item['product_id']);
+                    $siteStock->change($newSiteId, (int) $item['product_id'], $prod->purchaseQtyToStock($qty), 'in', 'main', $purchaseItem, $userId, "Purchase #{$purchase->reference_no} updated");
+                } elseif ($newWarehouseId) {
                     $ledger->adjustStock($tenantId, (int) $newWarehouseId, (int) $item['product_id'], $qty);
                 }
             }
@@ -315,9 +335,15 @@ class PurchaseController extends Controller
             DB::transaction(function () use ($purchase, $context, $ledger, $purchaseToOrder): void {
                 $purchaseToOrder->handlePurchaseDeleting($purchase);
 
-                $purchase->load('items');
+                $purchase->load('items.product');
                 $tenantId = $context->getTenantId();
-                if ($purchase->warehouse_id) {
+                if ($purchase->site_id) {
+                    $siteStock = app(SiteStockService::class);
+                    foreach ($purchase->items as $item) {
+                        $qtyStock = $item->product ? $item->product->purchaseQtyToStock((float) $item->quantity) : (float) $item->quantity;
+                        $siteStock->change((int) $purchase->site_id, (int) $item->product_id, $qtyStock, 'out', 'main', $item, auth()->id(), "Purchase #{$purchase->reference_no} deleted");
+                    }
+                } elseif ($purchase->warehouse_id) {
                     foreach ($purchase->items as $item) {
                         $ledger->adjustStock($tenantId, (int) $purchase->warehouse_id, (int) $item->product_id, -(float) $item->quantity);
                     }
@@ -334,13 +360,13 @@ class PurchaseController extends Controller
     }
 
     /**
-     * @return array{0: \Illuminate\Database\Eloquent\Collection<int, \App\Models\CompanyCurrency>, 1: string}
+     * @return array{0: Collection<int, CompanyCurrency>, 1: string}
      */
     private function currencyContext(CompanyContext $companyContext, CurrencyService $currencyService): array
     {
         $company = $companyContext->getCompany();
         if (! $company) {
-            return [new \Illuminate\Database\Eloquent\Collection(), 'USD'];
+            return [new Collection, 'USD'];
         }
 
         $enabled = $currencyService->enabledForCompany($company);
@@ -349,10 +375,23 @@ class PurchaseController extends Controller
         return [$enabled, $default];
     }
 
-    private function rateForCode($enabledCurrencies, string $code): float
+    private function generatePurchaseNumber(?int $tenantId): string
     {
-        $match = $enabledCurrencies->first(fn ($cc) => strtoupper((string) $cc->currency?->code) === strtoupper($code));
+        $prefix = 'PUR-'.now()->format('Ymd').'-';
+        $seq = Purchase::query()
+            ->when($tenantId !== null, fn ($q) => $q->where('tenant_id', $tenantId))
+            ->where('reference_no', 'like', $prefix.'%')
+            ->count() + 1;
 
-        return (float) ($match?->exchange_rate ?: 1.0);
+        do {
+            $candidate = $prefix.str_pad((string) $seq, 4, '0', STR_PAD_LEFT);
+            $exists = Purchase::query()
+                ->when($tenantId !== null, fn ($q) => $q->where('tenant_id', $tenantId))
+                ->where('reference_no', $candidate)
+                ->exists();
+            $seq++;
+        } while ($exists);
+
+        return $candidate;
     }
 }

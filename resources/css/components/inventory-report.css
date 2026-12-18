@@ -1,0 +1,9 @@
+@media print {
+  .inventory-print { padding: 0 !important; }
+  .inventory-print .print-action { display: none !important; }
+  .inventory-print table { font-size: 9px; }
+  .inventory-print th, .inventory-print td { padding: 4px 5px !important; }
+  .inventory-report-nav, .inventory-report form, .inventory-report .print-action { display: none !important; }
+  .inventory-report table { min-width: 100%; }
+  body { background: #fff !important; }
+}

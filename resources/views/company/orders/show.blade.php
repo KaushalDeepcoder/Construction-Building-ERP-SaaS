@@ -5,7 +5,7 @@
     $oCurrency = strtoupper((string) ($order->currency ?: $defaultCurrencyCode));
     $isForeign = $oCurrency !== strtoupper($defaultCurrencyCode);
 @endphp
-<div class="mx-auto max-w-5xl space-y-6">
+<div class="space-y-6">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h1 class="text-2xl font-bold">Order #{{ $order->order_number }}</h1>

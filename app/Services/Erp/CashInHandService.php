@@ -2,6 +2,7 @@
 
 namespace App\Services\Erp;
 
+use App\Models\BankAccount;
 use App\Models\CashInHand;
 use App\Models\CashInHandTransaction;
 use App\Services\CompanyContext;
@@ -47,6 +48,9 @@ class CashInHandService
 
         return DB::transaction(function () use ($holder, $type, $amount, $date, $bankAccountId, $financePaymentId, $description, $createdBy): CashInHandTransaction {
             $locked = CashInHand::query()->lockForUpdate()->findOrFail($holder->id);
+            if (! $locked->is_active) {
+                throw ValidationException::withMessages(['cash_in_hand_id' => 'This cash in-hand account is inactive.']);
+            }
             $current = (float) $locked->current_balance;
 
             if ($type === 'out' && ($amount - $current) > 0.009) {
@@ -55,6 +59,12 @@ class CashInHandService
 
             $balanceAfter = $type === 'in' ? round($current + $amount, 2) : round($current - $amount, 2);
             $locked->update(['current_balance' => $balanceAfter]);
+
+            if ($financePaymentId === null && $bankAccountId !== null) {
+                $bank = BankAccount::query()->lockForUpdate()->findOrFail($bankAccountId);
+                $bankDelta = $type === 'out' ? round($amount, 2) : -round($amount, 2);
+                $bank->update(['current_balance' => round((float) $bank->current_balance + $bankDelta, 2)]);
+            }
 
             return CashInHandTransaction::create([
                 'tenant_id' => $locked->tenant_id,
